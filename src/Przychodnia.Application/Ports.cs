@@ -1,0 +1,53 @@
+using Przychodnia.Domain;
+
+namespace Przychodnia.Application;
+
+public interface IClinicClock
+{
+    DateTime UtcNow { get; }
+}
+
+public interface IPasswordHasher
+{
+    string Hash(string password);
+    bool Verify(string hash, string password);
+}
+
+public interface IBookingContext
+{
+    Task<TimeSlot?> LockSlotAsync(Guid slotId, CancellationToken cancellationToken);
+    Task<Appointment?> LockAppointmentAsync(Guid appointmentId, CancellationToken cancellationToken);
+    Task AddAppointmentAsync(Appointment appointment, CancellationToken cancellationToken);
+}
+
+public interface IBookingUnitOfWork
+{
+    Task<T> InTransactionAsync<T>(Func<IBookingContext, Task<T>> action, CancellationToken cancellationToken);
+}
+
+public interface IUserDirectory
+{
+    Task<LoginUser?> FindByEmailAsync(string email, CancellationToken cancellationToken);
+    Task<Guid?> PatientIdForUserAsync(Guid userId, CancellationToken cancellationToken);
+    Task<Guid?> DoctorIdForUserAsync(Guid userId, CancellationToken cancellationToken);
+}
+
+public interface IClinicQuery
+{
+    Task<IReadOnlyList<DoctorListItem>> DoctorsAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<CalendarEntry>> CalendarAsync(Guid doctorId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AppointmentDetails>> ForPatientAsync(Guid patientId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AppointmentDetails>> ForDoctorAsync(Guid doctorId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AppointmentDetails>> AllAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<RecordItem>> HistoryAsync(Guid patientId, CancellationToken cancellationToken);
+}
+
+public interface INotificationPublisher
+{
+    Task PublishAsync(VisitNotice notice, CancellationToken cancellationToken);
+}
+
+public interface INotificationLog
+{
+    Task<IReadOnlyList<StoredNotice>> LatestAsync(int take, CancellationToken cancellationToken);
+}

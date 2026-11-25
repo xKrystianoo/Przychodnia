@@ -1,0 +1,15 @@
+@startuml
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam dpi 140
+skinparam linetype polyline
+title Scheduled → Completed / Cancelled / NoShow
+
+[*] --> Scheduled : rezerwacja wolnego slotu
+Scheduled --> Completed : lekarz, diagnoza i zalecenia
+Scheduled --> Cancelled : pacjent, lekarz albo recepcja\nslot wraca do grafiku
+Scheduled --> NoShow : lekarz albo recepcja\nslot zostaje zajęty
+Completed --> [*]
+Cancelled --> [*]
+NoShow --> [*]
+@enduml

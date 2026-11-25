@@ -1,0 +1,115 @@
+:root {
+  color: #1c2833;
+  background: #eef2f4;
+  font-family: "Segoe UI", sans-serif;
+  line-height: 1.4;
+}
+
+* { box-sizing: border-box; }
+
+body { margin: 0; }
+
+button, input, textarea {
+  font: inherit;
+}
+
+button {
+  border: 0;
+  border-radius: 6px;
+  padding: 0.55rem 0.8rem;
+  background: #0f3d4c;
+  color: white;
+  cursor: pointer;
+}
+
+button.secondary { background: #5c6b73; }
+button.danger { background: #8c3a3a; }
+button:disabled { opacity: 0.55; cursor: default; }
+
+input, textarea {
+  width: 100%;
+  border: 1px solid #c5d0d6;
+  border-radius: 6px;
+  padding: 0.5rem 0.6rem;
+  background: white;
+}
+
+textarea { min-height: 4.5rem; resize: vertical; }
+
+.app-header {
+  background: #0f3d4c;
+  color: white;
+  padding: 0.9rem 1.2rem;
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+}
+
+.app-header p { margin: 0.15rem 0 0; color: #d5e4ea; }
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 1rem;
+  padding: 1rem;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+.panel {
+  background: white;
+  border: 1px solid #d5dee3;
+  border-radius: 8px;
+  padding: 1rem;
+}
+
+.stack { display: grid; gap: 0.75rem; }
+
+.row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+
+.doctor-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+
+.choice {
+  text-align: left;
+  background: white;
+  color: #1c2833;
+  border: 1px solid #c5d0d6;
+}
+
+.choice.active { border-color: #0f3d4c; background: #e7f2f5; }
+
+.visit, .slot {
+  border-top: 1px solid #e1e8eb;
+  padding-top: 0.7rem;
+}
+
+.badge {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 0.1rem 0.5rem;
+  background: #e7eef1;
+  font-size: 0.85rem;
+}
+
+.error { color: #8c3a3a; margin: 0; }
+.ok { color: #1d6b45; margin: 0; }
+
+.login {
+  max-width: 420px;
+  margin: 4rem auto;
+}
+
+.accounts { font-size: 0.92rem; color: #3d4c55; }
+.accounts code { font-family: Consolas, monospace; }
+
+.notice { font-size: 0.92rem; border-top: 1px solid #e1e8eb; padding-top: 0.55rem; }
+.notice time { display: block; color: #5c6b73; }
+
+h1, h2, h3 { margin: 0 0 0.6rem; }
+h1 { font-size: 1.35rem; }
+h2 { font-size: 1.05rem; }
+
+@media (max-width: 800px) {
+  .layout, .doctor-pick { grid-template-columns: 1fr; }
+}

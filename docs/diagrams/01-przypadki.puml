@@ -1,0 +1,31 @@
+@startuml
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam dpi 140
+skinparam linetype polyline
+left to right direction
+actor "Pacjent" as P
+actor "Lekarz" as L
+actor "Recepcja" as R
+rectangle "Przychodnia" {
+  usecase "Przeglądaj wolne sloty" as U1
+  usecase "Zarezerwuj wizytę" as U2
+  usecase "Anuluj wizytę" as U3
+  usecase "Zobacz swój kalendarz" as U4
+  usecase "Zakończ wizytę\ni zapisz kartotekę" as U5
+  usecase "Oznacz nieobecność" as U6
+  usecase "Zobacz historię pacjenta" as U7
+}
+P --> U1
+P --> U2
+P --> U3
+P --> U7
+L --> U4
+L --> U5
+L --> U6
+L --> U3
+R --> U4
+R --> U6
+R --> U3
+R --> U7
+@enduml

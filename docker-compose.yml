@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: przychodnia
+      POSTGRES_PASSWORD: przychodnia
+      POSTGRES_DB: przychodnia
+    ports:
+      - "5432:5432"
+    volumes:
+      - przychodnia_pg:/var/lib/postgresql/data
+
+  rabbit:
+    image: rabbitmq:3-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+volumes:
+  przychodnia_pg:

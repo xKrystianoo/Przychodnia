@@ -1,0 +1,241 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.IdentityModel.Tokens;
+using Przychodnia.Application;
+
+namespace Przychodnia.Api.Controllers;
+
+[ApiController]
+[Route("api/auth")]
+public sealed class AuthController : ControllerBase
+{
+    private readonly IUserDirectory _users;
+    private readonly IPasswordHasher _passwords;
+    private readonly IConfiguration _configuration;
+
+    public AuthController(IUserDirectory users, IPasswordHasher passwords, IConfiguration configuration)
+    {
+        _users = users;
+        _passwords = passwords;
+        _configuration = configuration;
+    }
+
+    [HttpPost("login")]
+    public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken cancellationToken)
+    {
+        var user = await _users.FindByEmailAsync(request.Email, cancellationToken);
+        if (user is null || !_passwords.Verify(user.PasswordHash, request.Password))
+        {
+            return Unauthorized(new { error = "Nieprawidłowy e-mail albo hasło." });
+        }
+
+        var patientId = await _users.PatientIdForUserAsync(user.Id, cancellationToken);
+        var doctorId = await _users.DoctorIdForUserAsync(user.Id, cancellationToken);
+        return Ok(new
+        {
+            token = IssueToken(user, patientId, doctorId),
+            fullName = user.FullName,
+            role = user.Role.ToString(),
+            patientId,
+            doctorId
+        });
+    }
+
+    private string IssueToken(LoginUser user, Guid? patientId, Guid? doctorId)
+    {
+        var claims = new List<Claim>
+        {
+            new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+            new("name", user.FullName),
+            new("role", user.Role.ToString())
+        };
+        if (patientId is Guid patient)
+        {
+            claims.Add(new Claim("patient_id", patient.ToString()));
+        }
+
+        if (doctorId is Guid doctor)
+        {
+            claims.Add(new Claim("doctor_id", doctor.ToString()));
+        }
+
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_configuration["Jwt:Key"]!));
+        var issuer = _configuration["Jwt:Issuer"] ?? "przychodnia";
+        var token = new JwtSecurityToken(
+            issuer,
+            issuer,
+            claims,
+            expires: DateTime.UtcNow.AddHours(12),
+            signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
+        return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+}
+
+[ApiController]
+[Authorize]
+[Route("api/doctors")]
+public sealed class DoctorsController : ControllerBase
+{
+    private readonly IClinicQuery _query;
+
+    public DoctorsController(IClinicQuery query)
+    {
+        _query = query;
+    }
+
+    [HttpGet]
+    public async Task<IReadOnlyList<DoctorListItem>> List(CancellationToken cancellationToken)
+    {
+        return await _query.DoctorsAsync(cancellationToken);
+    }
+
+    [HttpGet("{id:guid}/slots")]
+    public async Task<IReadOnlyList<CalendarEntry>> Slots(Guid id, CancellationToken cancellationToken)
+    {
+        var from = DateTime.UtcNow;
+        return await _query.CalendarAsync(id, from, from.AddDays(7), cancellationToken);
+    }
+}
+
+[ApiController]
+[Authorize]
+[Route("api/appointments")]
+public sealed class AppointmentsController : ControllerBase
+{
+    private readonly IClinicQuery _query;
+    private readonly BookAppointmentHandler _book;
+    private readonly CancelAppointmentHandler _cancel;
+    private readonly CompleteAppointmentHandler _complete;
+    private readonly NoShowAppointmentHandler _noShow;
+
+    public AppointmentsController(
+        IClinicQuery query,
+        BookAppointmentHandler book,
+        CancelAppointmentHandler cancel,
+        CompleteAppointmentHandler complete,
+        NoShowAppointmentHandler noShow)
+    {
+        _query = query;
+        _book = book;
+        _cancel = cancel;
+        _complete = complete;
+        _noShow = noShow;
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> List(CancellationToken cancellationToken)
+    {
+        var role = User.FindFirst("role")?.Value;
+        IReadOnlyList<AppointmentDetails> items = role switch
+        {
+            "Patient" => await _query.ForPatientAsync(RequiredGuid("patient_id"), cancellationToken),
+            "Doctor" => await _query.ForDoctorAsync(RequiredGuid("doctor_id"), cancellationToken),
+            "Reception" => await _query.AllAsync(cancellationToken),
+            _ => Array.Empty<AppointmentDetails>()
+        };
+        return Ok(items);
+    }
+
+    [HttpPost]
+    [Authorize(Roles = "Patient")]
+    public async Task<IActionResult> Book([FromBody] BookSlotRequest request, CancellationToken cancellationToken)
+    {
+        var id = await _book.Handle(RequiredGuid("patient_id"), request.SlotId, cancellationToken);
+        return Created($"/api/appointments/{id}", new { id });
+    }
+
+    [HttpPost("{id:guid}/cancel")]
+    [Authorize(Roles = "Patient,Doctor,Reception")]
+    public async Task<IActionResult> Cancel(Guid id, CancellationToken cancellationToken)
+    {
+        var role = User.FindFirst("role")?.Value;
+        await _cancel.Handle(
+            id,
+            role == "Patient" ? RequiredGuid("patient_id") : null,
+            role == "Doctor" ? RequiredGuid("doctor_id") : null,
+            cancellationToken);
+        return NoContent();
+    }
+
+    [HttpPost("{id:guid}/complete")]
+    [Authorize(Roles = "Doctor")]
+    public async Task<IActionResult> Complete(Guid id, [FromBody] CompleteVisitRequest request, CancellationToken cancellationToken)
+    {
+        await _complete.Handle(id, RequiredGuid("doctor_id"), request.Diagnosis, request.Recommendations, cancellationToken);
+        return NoContent();
+    }
+
+    [HttpPost("{id:guid}/no-show")]
+    [Authorize(Roles = "Doctor,Reception")]
+    public async Task<IActionResult> NoShow(Guid id, CancellationToken cancellationToken)
+    {
+        var role = User.FindFirst("role")?.Value;
+        await _noShow.Handle(id, role == "Doctor" ? RequiredGuid("doctor_id") : null, cancellationToken);
+        return NoContent();
+    }
+
+    private Guid RequiredGuid(string claim)
+    {
+        var value = User.FindFirst(claim)?.Value;
+        if (!Guid.TryParse(value, out var id))
+        {
+            throw new ForbiddenException("Brak profilu wymaganego dla tej operacji.");
+        }
+
+        return id;
+    }
+}
+
+[ApiController]
+[Authorize]
+[Route("api/records")]
+public sealed class RecordsController : ControllerBase
+{
+    private readonly IClinicQuery _query;
+
+    public RecordsController(IClinicQuery query)
+    {
+        _query = query;
+    }
+
+    [HttpGet("mine")]
+    [Authorize(Roles = "Patient")]
+    public async Task<IReadOnlyList<RecordItem>> Mine(CancellationToken cancellationToken)
+    {
+        var patientId = Guid.Parse(User.FindFirst("patient_id")!.Value);
+        return await _query.HistoryAsync(patientId, cancellationToken);
+    }
+
+    [HttpGet]
+    [Authorize(Roles = "Doctor,Reception")]
+    public async Task<IReadOnlyList<RecordItem>> ForPatient(Guid patientId, CancellationToken cancellationToken)
+    {
+        return await _query.HistoryAsync(patientId, cancellationToken);
+    }
+}
+
+[ApiController]
+[Authorize]
+[Route("api/notifications")]
+public sealed class NotificationsController : ControllerBase
+{
+    private readonly INotificationLog _log;
+
+    public NotificationsController(INotificationLog log)
+    {
+        _log = log;
+    }
+
+    [HttpGet]
+    public async Task<IReadOnlyList<StoredNotice>> Latest(CancellationToken cancellationToken)
+    {
+        return await _log.LatestAsync(20, cancellationToken);
+    }
+}
+
+public sealed record LoginRequest(string Email, string Password);
+public sealed record BookSlotRequest(Guid SlotId);
+public sealed record CompleteVisitRequest(string Diagnosis, string Recommendations);

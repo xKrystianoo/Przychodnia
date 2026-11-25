@@ -1,0 +1,24 @@
+@startuml
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam dpi 140
+actor "Pacjent" as P
+participant "API" as A
+participant "BookAppointmentHandler" as H
+database "PostgreSQL" as D
+queue "RabbitMQ" as Q
+participant "Konsument" as K
+
+P -> A : POST /api/appointments
+A -> H : Handle
+H -> D : BEGIN\nSELECT slot FOR UPDATE
+alt slot zajęty albo poza regułą
+  H --> P : 409 albo 400
+else slot wolny
+  H -> D : INSERT wizyta Scheduled\nCOMMIT
+  H --> P : 201, bez czekania na kolejkę
+  H -> Q : appointment.events
+  Q -> K : dostarczenie
+  K -> D : INSERT notifications
+end
+@enduml

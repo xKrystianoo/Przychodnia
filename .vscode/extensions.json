@@ -1,0 +1,11 @@
+{
+  "recommendations": [
+    "ms-dotnettools.csharp",
+    "ms-dotnettools.csdevkit",
+    "ms-dotnettools.vscode-dotnet-runtime",
+    "ms-azuretools.vscode-docker",
+    "jebbs.plantuml",
+    "ckolkman.vscode-postgres",
+    "humao.rest-client"
+  ]
+}

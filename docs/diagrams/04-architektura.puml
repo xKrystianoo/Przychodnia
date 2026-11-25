@@ -1,0 +1,29 @@
+@startuml
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam dpi 140
+skinparam componentStyle rectangle
+
+package "React" {
+  [Ekrany ról] as UI
+}
+package "API" {
+  [Kontrolery REST] as HTTP
+}
+package "Application" {
+  [Rezerwuj, Anuluj,\nZakończ, NoShow] as APP
+}
+package "Domain" {
+  [Appointment\nTimeSlot\nWorkingHours] as DOM
+}
+package "Infrastructure" {
+  [EF Core\nPostgreSQL] as DB
+  [RabbitMQ] as MQ
+}
+
+UI --> HTTP
+HTTP --> APP
+APP --> DOM
+APP --> DB
+APP --> MQ
+@enduml
