@@ -41,7 +41,10 @@ builder.Services.AddSwaggerGen(options =>
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("ui", policy => policy.WithOrigins("http://localhost:5173").AllowAnyHeader().AllowAnyMethod());
+    options.AddPolicy("ui", policy => policy
+        .WithOrigins("http://localhost:5173", "http://127.0.0.1:5173")
+        .AllowAnyHeader()
+        .AllowAnyMethod());
 });
 
 var jwtKey = builder.Configuration["Jwt:Key"] ?? throw new InvalidOperationException("Brak Jwt:Key.");
@@ -67,6 +70,8 @@ builder.Services.AddAuthorization();
 
 var app = builder.Build();
 await PrepareDatabase(app);
+
+app.UseCors("ui");
 
 app.Use(async (context, next) =>
 {
@@ -97,8 +102,6 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
-
-app.UseCors("ui");
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();

@@ -71,6 +71,28 @@ public sealed class Appointment
         slot.Release();
     }
 
+    public static Appointment ImportCompleted(
+        Guid patientId,
+        TimeSlot slot,
+        string diagnosis,
+        string recommendations,
+        DateTime recordedAtUtc)
+    {
+        slot.MarkBooked();
+        var appointment = new Appointment
+        {
+            Id = Guid.NewGuid(),
+            PatientId = patientId,
+            DoctorId = slot.DoctorId,
+            SlotId = slot.Id,
+            StartsAt = slot.StartsAt,
+            EndsAt = slot.EndsAt,
+            Status = AppointmentStatus.Scheduled
+        };
+        appointment.Complete(diagnosis, recommendations, recordedAtUtc);
+        return appointment;
+    }
+
     public void MarkNoShow()
     {
         EnsureScheduled("Nieobecność można oznaczyć tylko dla zaplanowanej wizyty.");

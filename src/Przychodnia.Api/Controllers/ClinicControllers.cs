@@ -87,16 +87,34 @@ public sealed class DoctorsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IReadOnlyList<DoctorListItem>> List(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DoctorListItem>> List(
+        [FromQuery] string? q,
+        [FromQuery] string? specialization,
+        [FromQuery] string? city,
+        CancellationToken cancellationToken)
     {
-        return await _query.DoctorsAsync(cancellationToken);
+        return await _query.DoctorsAsync(q, specialization, city, cancellationToken);
+    }
+
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<DoctorListItem>> Get(Guid id, CancellationToken cancellationToken)
+    {
+        var doctor = (await _query.DoctorsAsync(null, null, null, cancellationToken))
+            .FirstOrDefault(item => item.Id == id);
+        return doctor is null ? NotFound(new { error = "Nie ma takiego lekarza." }) : doctor;
     }
 
     [HttpGet("{id:guid}/slots")]
     public async Task<IReadOnlyList<CalendarEntry>> Slots(Guid id, CancellationToken cancellationToken)
     {
         var from = DateTime.UtcNow;
-        return await _query.CalendarAsync(id, from, from.AddDays(7), cancellationToken);
+        var entries = await _query.CalendarAsync(id, from, from.AddDays(10), cancellationToken);
+        if (User.FindFirst("role")?.Value != "Patient")
+        {
+            return entries;
+        }
+
+        return entries.Select(entry => entry with { PatientName = null }).ToList();
     }
 }
 

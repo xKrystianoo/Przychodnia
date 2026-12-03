@@ -15,37 +15,62 @@ public static class ClinicSeeder
             return;
         }
 
-        var zone = TimeZoneInfo.FindSystemTimeZoneById("Central European Standard Time");
-        var reception = UserAccount.Create("recepcja@demo.pl", passwords.Hash(Password), "Maria Wiśniewska", UserRole.Reception);
-        var annaUser = UserAccount.Create("anna@demo.pl", passwords.Hash(Password), "Anna Lewandowska", UserRole.Doctor);
-        var piotrUser = UserAccount.Create("piotr@demo.pl", passwords.Hash(Password), "Piotr Mazur", UserRole.Doctor);
-        var janUser = UserAccount.Create("jan@demo.pl", passwords.Hash(Password), "Jan Kowalski", UserRole.Patient);
-        var ewaUser = UserAccount.Create("ewa@demo.pl", passwords.Hash(Password), "Ewa Nowak", UserRole.Patient);
-        db.Users.AddRange(reception, annaUser, piotrUser, janUser, ewaUser);
+        var zone = ClinicTime.Zone;
+        var hash = passwords.Hash(Password);
+        var reception = UserAccount.Create("recepcja@demo.pl", hash, "Maria Wiśniewska", UserRole.Reception);
+        var janUser = UserAccount.Create("jan@demo.pl", hash, "Jan Kowalski", UserRole.Patient);
+        var ewaUser = UserAccount.Create("ewa@demo.pl", hash, "Ewa Nowak", UserRole.Patient);
+        var doctorUsers = Seeds.Select(seed => UserAccount.Create(seed.Email, hash, seed.FullName, UserRole.Doctor)).ToList();
+        db.Users.Add(reception);
+        db.Users.Add(janUser);
+        db.Users.Add(ewaUser);
+        db.Users.AddRange(doctorUsers);
 
         var jan = Patient.Create(janUser.Id);
         var ewa = Patient.Create(ewaUser.Id);
         db.Patients.AddRange(jan, ewa);
 
-        var anna = Doctor.Create(annaUser.Id, "Kardiologia");
-        var piotr = Doctor.Create(piotrUser.Id, "Medycyna rodzinna");
-        db.Doctors.AddRange(anna, piotr);
+        var doctors = Seeds.Zip(doctorUsers, (seed, user) => Doctor.Create(
+            user.Id,
+            seed.Specialization,
+            seed.Title,
+            seed.City,
+            seed.ClinicName,
+            seed.Street,
+            seed.Bio)).ToList();
+        db.Doctors.AddRange(doctors);
 
-        var annaHours = WeekdayHours(anna.Id, new TimeOnly(8, 0), new TimeOnly(12, 0));
-        var piotrHours = WeekdayHours(piotr.Id, new TimeOnly(12, 0), new TimeOnly(16, 0));
-        db.WorkingHours.AddRange(annaHours);
-        db.WorkingHours.AddRange(piotrHours);
+        List<TimeSlot>? annaSlots = null;
+        List<WorkingHours>? annaHours = null;
+        for (var index = 0; index < Seeds.Count; index++)
+        {
+            var seed = Seeds[index];
+            var hours = WeekdayHours(doctors[index].Id, seed.From, seed.To);
+            var slots = BuildSlots(doctors[index].Id, hours, seed.From, seed.To, zone);
+            db.WorkingHours.AddRange(hours);
+            db.TimeSlots.AddRange(slots);
+            if (index == 0)
+            {
+                annaHours = hours;
+                annaSlots = slots;
+            }
+        }
 
-        var annaSlots = BuildSlots(anna.Id, annaHours, new TimeOnly(8, 0), new TimeOnly(12, 0), zone);
-        var piotrSlots = BuildSlots(piotr.Id, piotrHours, new TimeOnly(12, 0), new TimeOnly(16, 0), zone);
-        db.TimeSlots.AddRange(annaSlots);
-        db.TimeSlots.AddRange(piotrSlots);
-
-        var sampleSlot = annaSlots
+        var anna = doctors[0];
+        var sampleSlot = annaSlots!
             .Where(slot => slot.StartsAt > DateTime.UtcNow.AddHours(2))
             .OrderBy(slot => slot.StartsAt)
             .First();
         db.Appointments.Add(Appointment.Schedule(ewa.Id, sampleSlot, DateTime.UtcNow));
+
+        var pastSlot = PastMorningSlot(anna.Id, annaHours!, zone);
+        db.TimeSlots.Add(pastSlot);
+        db.Appointments.Add(Appointment.ImportCompleted(
+            ewa.Id,
+            pastSlot,
+            "Nadciśnienie tętnicze, kontrola",
+            "Pomiar ciśnienia rano i wieczorem. Ograniczyć sól. Wizyta kontrolna za trzy miesiące.",
+            pastSlot.EndsAt.AddMinutes(20)));
 
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -60,7 +85,7 @@ public static class ClinicSeeder
     {
         var today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone).Date;
         var slots = new List<TimeSlot>();
-        for (var offset = 0; offset < 8; offset++)
+        for (var offset = 0; offset < 10; offset++)
         {
             var date = today.AddDays(offset);
             if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
@@ -83,4 +108,61 @@ public static class ClinicSeeder
 
         return slots;
     }
+
+    private static TimeSlot PastMorningSlot(Guid doctorId, IReadOnlyList<WorkingHours> hours, TimeZoneInfo zone)
+    {
+        var date = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone).Date.AddDays(-8);
+        while (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+        {
+            date = date.AddDays(-1);
+        }
+
+        var localStart = DateTime.SpecifyKind(date.AddHours(9), DateTimeKind.Unspecified);
+        return TimeSlot.Open(
+            doctorId,
+            TimeZoneInfo.ConvertTimeToUtc(localStart, zone),
+            TimeZoneInfo.ConvertTimeToUtc(localStart.AddMinutes(30), zone),
+            hours,
+            zone);
+    }
+
+    private static IReadOnlyList<DoctorSeed> Seeds { get; } =
+    [
+        new("anna@demo.pl", "Anna Lewandowska", "lek.", "Kardiologia", "Warszawa", "Przychodnia Śródmieście", "ul. Marszałkowska 84",
+            "Przyjmuje dorosłych z nadciśnieniem, kołataniem serca i bólem w klatce. Wizyta obejmuje wywiad, pomiar ciśnienia i plan kontroli.",
+            new TimeOnly(8, 0), new TimeOnly(12, 0)),
+        new("piotr@demo.pl", "Piotr Mazur", "lek.", "Medycyna rodzinna", "Warszawa", "Przychodnia Śródmieście", "ul. Marszałkowska 84",
+            "Lekarz pierwszego kontaktu. Zajmuje się infekcjami, badaniami okresowymi i prowadzeniem chorób przewlekłych.",
+            new TimeOnly(12, 0), new TimeOnly(16, 0)),
+        new("katarzyna@demo.pl", "Katarzyna Wójcik", "dr n. med.", "Dermatologia", "Kraków", "Przychodnia Kazimierz", "ul. Dietla 22",
+            "Konsultuje zmiany skórne, trądzik i znamiona. Na wizytę warto zabrać listę kosmetyków i wcześniejsze wyniki.",
+            new TimeOnly(9, 0), new TimeOnly(13, 0)),
+        new("tomasz@demo.pl", "Tomasz Zieliński", "lek.", "Ortopedia", "Warszawa", "Przychodnia Śródmieście", "ul. Marszałkowska 84",
+            "Pomaga przy bólu stawów, urazach sportowych i dolegliwościach kręgosłupa. Ocenia, czy potrzebne jest badanie obrazowe.",
+            new TimeOnly(10, 0), new TimeOnly(15, 0)),
+        new("magdalena@demo.pl", "Magdalena Kamińska", "lek.", "Pediatria", "Gdańsk", "Przychodnia Wrzeszcz", "al. Grunwaldzka 136",
+            "Przyjmuje niemowlęta, dzieci i nastolatków. Rodzic zostaje na wizycie, a kalendarz jest krótszy rano, gdy przychodzi najwięcej maluchów.",
+            new TimeOnly(8, 0), new TimeOnly(13, 0)),
+        new("adam@demo.pl", "Adam Nowicki", "dr n. med.", "Neurologia", "Wrocław", "Przychodnia Stare Miasto", "ul. Świdnicka 10",
+            "Konsultuje bóle głowy, zawroty i zaburzenia czucia. Przed wizytą warto spisać, od kiedy trwają objawy.",
+            new TimeOnly(11, 0), new TimeOnly(16, 0)),
+        new("joanna@demo.pl", "Joanna Lis", "lek.", "Laryngologia", "Poznań", "Przychodnia Jeżyce", "ul. Dąbrowskiego 45",
+            "Zajmuje się uchem, nosem i gardłem: infekcjami, chrypką i niedosłuchem. Bada pacjenta na miejscu.",
+            new TimeOnly(8, 0), new TimeOnly(12, 0)),
+        new("marek@demo.pl", "Marek Adamski", "dr n. med.", "Ginekologia", "Warszawa", "Przychodnia Śródmieście", "ul. Marszałkowska 84",
+            "Prowadzi wizyty kontrolne, antykoncepcję i diagnostykę dolegliwości. Przyjmuje po południu, od poniedziałku do piątku.",
+            new TimeOnly(14, 0), new TimeOnly(18, 0))
+    ];
+
+    private sealed record DoctorSeed(
+        string Email,
+        string FullName,
+        string Title,
+        string Specialization,
+        string City,
+        string ClinicName,
+        string Street,
+        string Bio,
+        TimeOnly From,
+        TimeOnly To);
 }
