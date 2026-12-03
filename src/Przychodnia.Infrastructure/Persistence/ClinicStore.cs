@@ -47,20 +47,67 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<DoctorListItem>> DoctorsAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DoctorListItem>> DoctorsAsync(
+        string? search,
+        string? specialization,
+        string? city,
+        CancellationToken cancellationToken)
     {
         var rows = await (
             from doctor in _db.Doctors
             join user in _db.Users on doctor.UserId equals user.Id
             orderby user.FullName
-            select new { doctor.Id, user.FullName, doctor.Specialization }).ToListAsync(cancellationToken);
+            select new
+            {
+                doctor.Id,
+                user.FullName,
+                doctor.Title,
+                doctor.Specialization,
+                doctor.City,
+                doctor.ClinicName,
+                doctor.Street,
+                doctor.Bio
+            }).ToListAsync(cancellationToken);
 
         var hours = await _db.WorkingHours.ToListAsync(cancellationToken);
-        return rows.Select(row =>
-        {
-            var own = hours.Where(item => item.DoctorId == row.Id).ToList();
-            return new DoctorListItem(row.Id, row.FullName, row.Specialization, HoursLabel(own));
-        }).ToList();
+        var now = DateTime.UtcNow;
+        var nextFree = await _db.TimeSlots
+            .Where(slot => !slot.IsBooked && slot.StartsAt > now)
+            .GroupBy(slot => slot.DoctorId)
+            .Select(group => new { DoctorId = group.Key, At = group.Min(slot => slot.StartsAt) })
+            .ToListAsync(cancellationToken);
+        var nextMap = nextFree.ToDictionary(item => item.DoctorId, item => item.At);
+
+        var foldedSearch = Fold(search);
+        var foldedSpecialization = Fold(specialization);
+        var foldedCity = Fold(city);
+
+        return rows
+            .Select(row =>
+            {
+                var own = hours.Where(item => item.DoctorId == row.Id).ToList();
+                return new DoctorListItem(
+                    row.Id,
+                    row.FullName,
+                    row.Title,
+                    row.Specialization,
+                    HoursLabel(own),
+                    row.City,
+                    row.ClinicName,
+                    row.Street,
+                    row.Bio,
+                    nextMap.TryGetValue(row.Id, out var nextAt) ? nextAt : null);
+            })
+            .Where(item =>
+                (foldedSearch.Length == 0
+                    || Fold(item.FullName).Contains(foldedSearch)
+                    || Fold(item.Specialization).Contains(foldedSearch)
+                    || Fold(item.City).Contains(foldedSearch)
+                    || Fold(item.ClinicName).Contains(foldedSearch))
+                && (foldedSpecialization.Length == 0 || Fold(item.Specialization) == foldedSpecialization)
+                && (foldedCity.Length == 0 || Fold(item.City) == foldedCity))
+            .OrderBy(item => item.FullName, StringComparer.Create(new System.Globalization.CultureInfo("pl-PL"), true))
+            .ToList();
     }
 
     public async Task<IReadOnlyList<CalendarEntry>> CalendarAsync(Guid doctorId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken)
@@ -76,7 +123,7 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
 
         return slots.Select(slot =>
         {
-            var appointment = appointments.FirstOrDefault(item => item.SlotId == slot.Id);
+            var appointment = appointments.FirstOrDefault(item => item.SlotId == slot.Id && item.Status != AppointmentStatus.Cancelled);
             return new CalendarEntry(
                 slot.Id,
                 slot.StartsAt,
@@ -186,6 +233,25 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
         return coversWeek ? $"pn–pt {range}" : range;
     }
 
+    private static string Fold(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return "";
+        }
+
+        return value.Trim().ToLowerInvariant()
+            .Replace("ą", "a")
+            .Replace("ć", "c")
+            .Replace("ę", "e")
+            .Replace("ł", "l")
+            .Replace("ń", "n")
+            .Replace("ó", "o")
+            .Replace("ś", "s")
+            .Replace("ź", "z")
+            .Replace("ż", "z");
+    }
+
     private sealed class BookingContext : IBookingContext
     {
         private readonly ClinicDbContext _db;
@@ -197,6 +263,7 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
 
         public async Task<TimeSlot?> LockSlotAsync(Guid slotId, CancellationToken cancellationToken)
         {
+            // Ta sama transakcja blokuje wiersz. Drugie żądanie czeka i potem widzi zajęty slot.
             await _db.Database.ExecuteSqlInterpolatedAsync(
                 $"SELECT \"Id\" FROM time_slots WHERE \"Id\" = {slotId} FOR UPDATE",
                 cancellationToken);

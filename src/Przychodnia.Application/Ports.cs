@@ -34,7 +34,7 @@ public interface IUserDirectory
 
 public interface IClinicQuery
 {
-    Task<IReadOnlyList<DoctorListItem>> DoctorsAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<DoctorListItem>> DoctorsAsync(string? search, string? specialization, string? city, CancellationToken cancellationToken);
     Task<IReadOnlyList<CalendarEntry>> CalendarAsync(Guid doctorId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken);
     Task<IReadOnlyList<AppointmentDetails>> ForPatientAsync(Guid patientId, CancellationToken cancellationToken);
     Task<IReadOnlyList<AppointmentDetails>> ForDoctorAsync(Guid doctorId, CancellationToken cancellationToken);

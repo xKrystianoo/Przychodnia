@@ -34,7 +34,7 @@ public sealed class CancelAppointmentHandler
         }, cancellationToken);
 
         await _publisher.PublishAsync(
-            new VisitNotice(appointment.Id, "cancelled", BookAppointmentHandler.Describe("Anulowano wizytę", appointment.StartsAt)),
+            new VisitNotice(appointment.Id, "cancelled", ClinicTime.Describe("Anulowano wizytę", appointment.StartsAt)),
             cancellationToken);
     }
 }
@@ -68,7 +68,7 @@ public sealed class CompleteAppointmentHandler
         }, cancellationToken);
 
         await _publisher.PublishAsync(
-            new VisitNotice(appointment.Id, "completed", BookAppointmentHandler.Describe("Zakończono wizytę", appointment.StartsAt)),
+            new VisitNotice(appointment.Id, "completed", ClinicTime.Describe("Zakończono wizytę", appointment.StartsAt)),
             cancellationToken);
     }
 }
@@ -100,7 +100,7 @@ public sealed class NoShowAppointmentHandler
         }, cancellationToken);
 
         await _publisher.PublishAsync(
-            new VisitNotice(appointment.Id, "noshow", BookAppointmentHandler.Describe("Nieobecność pacjenta", appointment.StartsAt)),
+            new VisitNotice(appointment.Id, "noshow", ClinicTime.Describe("Nieobecność pacjenta", appointment.StartsAt)),
             cancellationToken);
     }
 }

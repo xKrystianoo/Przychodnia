@@ -27,16 +27,9 @@ public sealed class BookAppointmentHandler
         }, cancellationToken);
 
         await _publisher.PublishAsync(
-            new VisitNotice(appointment.Id, "booked", Describe("Nowa rezerwacja", appointment.StartsAt)),
+            new VisitNotice(appointment.Id, "booked", ClinicTime.Describe("Nowa rezerwacja", appointment.StartsAt)),
             cancellationToken);
 
         return appointment.Id;
-    }
-
-    internal static string Describe(string title, DateTime startsAtUtc)
-    {
-        var zone = TimeZoneInfo.FindSystemTimeZoneById("Central European Standard Time");
-        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(startsAtUtc, DateTimeKind.Utc), zone);
-        return $"{title}: {local:dd.MM.yyyy HH:mm}";
     }
 }

@@ -43,7 +43,12 @@ public sealed class ClinicDbContext : DbContext
             entity.ToTable("doctors");
             entity.HasKey(doctor => doctor.Id);
             entity.HasIndex(doctor => doctor.UserId).IsUnique();
+            entity.Property(doctor => doctor.Title).HasMaxLength(40).IsRequired();
             entity.Property(doctor => doctor.Specialization).HasMaxLength(120).IsRequired();
+            entity.Property(doctor => doctor.City).HasMaxLength(80).IsRequired();
+            entity.Property(doctor => doctor.ClinicName).HasMaxLength(160).IsRequired();
+            entity.Property(doctor => doctor.Street).HasMaxLength(160).IsRequired();
+            entity.Property(doctor => doctor.Bio).HasMaxLength(2000).IsRequired();
             entity.HasOne<UserAccount>().WithMany().HasForeignKey(doctor => doctor.UserId);
         });
 

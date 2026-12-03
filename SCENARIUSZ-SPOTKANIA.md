@@ -95,7 +95,7 @@ Igor, jeśli padnie pytanie o endpointy: „Pełne API jest pod http://localhost
 
 Zaloguj `jan@demo.pl` / `demo123`.
 
-„Jan jest pacjentem. Widzi dwóch lekarzy i ich godziny: Anna przyjmuje rano, Piotr po południu. Sloty są tylko z tych godzin, co 30 minut. To jest mój model grafiku.”
+„Jan jest pacjentem. Szuka lekarza po specjalizacji albo mieście. Anna przyjmuje rano, Piotr po południu. Sloty są tylko z godzin pracy, co 30 minut. To jest mój model grafiku.”
 
 Kliknij Annę, potem wolny przycisk **Rezerwuj**.
 
@@ -143,7 +143,7 @@ Transakcja, odpowiada Krystian. Otwórz `src/Przychodnia.Infrastructure/Persiste
 
 Reguły bez bazy, też Krystian. Otwórz `tests/Przychodnia.Domain.Tests/AppointmentRulesTests.cs`.
 
-„Testy nie dotykają PostgreSQL. Sprawdzają zajęty slot, termin poza godzinami pracy, brak diagnozy, anulowanie i nieobecność.”
+„Testy domeny nie dotykają PostgreSQL. Sprawdzają zajęty slot, termin poza godzinami pracy, brak diagnozy, anulowanie i nieobecność. Osobny test dwóch połączeń jest w Infrastructure.Tests i wymaga CLINIC_IT=1.”
 
 Jeśli zdążycie, w terminalu VS Code:
 
