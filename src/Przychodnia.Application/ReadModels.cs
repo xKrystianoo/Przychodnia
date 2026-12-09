@@ -18,6 +18,9 @@ public sealed record DoctorListItem(
     string Bio,
     string? AvatarData,
     decimal VisitPrice,
+    double? Rating,
+    int ReviewCount,
+    bool Saved,
     DateTime? NextFreeAt);
 
 public sealed record CalendarEntry(
@@ -86,5 +89,7 @@ public sealed record ProfileUpdate(
     string? Bio);
 
 public sealed record HoldResult(DateTime HeldUntil, DateTime StartsAt, DateTime EndsAt, decimal VisitPrice);
+
+public sealed record ReviewItem(Guid Id, string PatientName, int Stars, string Text, DateTime CreatedAt, bool Mine);
 
 public sealed record SlotEdit(bool Closed, string? Note);

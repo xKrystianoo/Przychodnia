@@ -82,11 +82,13 @@ public sealed class DoctorsController : ControllerBase
 {
     private readonly IClinicQuery _query;
     private readonly ISlotEditor _slots;
+    private readonly IDoctorFeedback _feedback;
 
-    public DoctorsController(IClinicQuery query, ISlotEditor slots)
+    public DoctorsController(IClinicQuery query, ISlotEditor slots, IDoctorFeedback feedback)
     {
         _query = query;
         _slots = slots;
+        _feedback = feedback;
     }
 
     [HttpGet]
@@ -96,13 +98,22 @@ public sealed class DoctorsController : ControllerBase
         [FromQuery] string? city,
         CancellationToken cancellationToken)
     {
-        return await _query.DoctorsAsync(q, specialization, city, cancellationToken);
+        return await _query.DoctorsAsync(q, specialization, city, ViewerPatient(), cancellationToken);
+    }
+
+    [HttpGet("saved")]
+    [Authorize(Roles = "Patient")]
+    public async Task<IReadOnlyList<DoctorListItem>> Saved(CancellationToken cancellationToken)
+    {
+        var patientId = Guid.Parse(User.FindFirst("patient_id")!.Value);
+        var doctors = await _query.DoctorsAsync(null, null, null, patientId, cancellationToken);
+        return doctors.Where(doctor => doctor.Saved).ToList();
     }
 
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<DoctorListItem>> Get(Guid id, CancellationToken cancellationToken)
     {
-        var doctor = (await _query.DoctorsAsync(null, null, null, cancellationToken))
+        var doctor = (await _query.DoctorsAsync(null, null, null, ViewerPatient(), cancellationToken))
             .FirstOrDefault(item => item.Id == id);
         return doctor is null ? NotFound(new { error = "Nie ma takiego lekarza." }) : doctor;
     }
@@ -133,6 +144,43 @@ public sealed class DoctorsController : ControllerBase
 
         await _slots.EditAsync(id, slotId, request.Closed, request.Note, cancellationToken);
         return NoContent();
+    }
+
+    [HttpGet("{id:guid}/reviews")]
+    public async Task<IReadOnlyList<ReviewItem>> Reviews(Guid id, CancellationToken cancellationToken)
+    {
+        return await _feedback.ReviewsAsync(id, ViewerPatient(), cancellationToken);
+    }
+
+    [HttpPost("{id:guid}/reviews")]
+    [Authorize(Roles = "Patient")]
+    public async Task<IActionResult> Review(Guid id, [FromBody] ReviewRequest request, CancellationToken cancellationToken)
+    {
+        await _feedback.WriteReviewAsync(RequiredPatient(), id, request.Stars, request.Text, cancellationToken);
+        return NoContent();
+    }
+
+    [HttpPost("{id:guid}/save")]
+    [Authorize(Roles = "Patient")]
+    public async Task<IActionResult> Save(Guid id, CancellationToken cancellationToken)
+    {
+        var saved = await _feedback.ToggleSavedAsync(RequiredPatient(), id, cancellationToken);
+        return Ok(new { saved });
+    }
+
+    private Guid? ViewerPatient()
+    {
+        return Guid.TryParse(User.FindFirst("patient_id")?.Value, out var patientId) ? patientId : null;
+    }
+
+    private Guid RequiredPatient()
+    {
+        if (ViewerPatient() is not Guid patientId)
+        {
+            throw new ForbiddenException("Brak profilu wymaganego dla tej operacji.");
+        }
+
+        return patientId;
     }
 }
 
@@ -342,4 +390,5 @@ public sealed class ProfileController : ControllerBase
 
 public sealed record LoginRequest(string Email, string Password);
 public sealed record BookSlotRequest(Guid SlotId);
+public sealed record ReviewRequest(int Stars, string Text);
 public sealed record CompleteVisitRequest(string Diagnosis, string Recommendations);

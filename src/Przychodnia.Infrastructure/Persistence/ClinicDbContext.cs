@@ -16,6 +16,8 @@ public sealed class ClinicDbContext : DbContext
     public DbSet<TimeSlot> TimeSlots => Set<TimeSlot>();
     public DbSet<Appointment> Appointments => Set<Appointment>();
     public DbSet<NotificationRecord> Notifications => Set<NotificationRecord>();
+    public DbSet<Review> Reviews => Set<Review>();
+    public DbSet<SavedDoctor> SavedDoctors => Set<SavedDoctor>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -83,6 +85,24 @@ public sealed class ClinicDbContext : DbContext
             entity.HasOne<Patient>().WithMany().HasForeignKey(appointment => appointment.PatientId);
             entity.HasOne<Doctor>().WithMany().HasForeignKey(appointment => appointment.DoctorId);
             entity.HasOne<TimeSlot>().WithMany().HasForeignKey(appointment => appointment.SlotId);
+        });
+
+        modelBuilder.Entity<Review>(entity =>
+        {
+            entity.ToTable("reviews");
+            entity.HasKey(review => review.Id);
+            entity.Property(review => review.Text).HasMaxLength(1000).IsRequired();
+            entity.HasIndex(review => new { review.PatientId, review.DoctorId }).IsUnique();
+            entity.HasOne<Patient>().WithMany().HasForeignKey(review => review.PatientId);
+            entity.HasOne<Doctor>().WithMany().HasForeignKey(review => review.DoctorId);
+        });
+
+        modelBuilder.Entity<SavedDoctor>(entity =>
+        {
+            entity.ToTable("saved_doctors");
+            entity.HasKey(item => new { item.PatientId, item.DoctorId });
+            entity.HasOne<Patient>().WithMany().HasForeignKey(item => item.PatientId);
+            entity.HasOne<Doctor>().WithMany().HasForeignKey(item => item.DoctorId);
         });
 
         modelBuilder.Entity<NotificationRecord>(entity =>

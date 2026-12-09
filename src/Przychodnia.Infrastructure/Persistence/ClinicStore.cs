@@ -4,7 +4,7 @@ using Przychodnia.Domain;
 
 namespace Przychodnia.Infrastructure.Persistence;
 
-public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQuery, INotificationLog, IProfileStore, ISlotEditor
+public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQuery, INotificationLog, IProfileStore, ISlotEditor, IDoctorFeedback
 {
     private readonly ClinicDbContext _db;
 
@@ -51,6 +51,7 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
         string? search,
         string? specialization,
         string? city,
+        Guid? viewerPatientId,
         CancellationToken cancellationToken)
     {
         var rows = await (
@@ -79,6 +80,15 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
             .Select(group => new { DoctorId = group.Key, At = group.Min(slot => slot.StartsAt) })
             .ToListAsync(cancellationToken);
         var nextMap = nextFree.ToDictionary(item => item.DoctorId, item => item.At);
+        var reviewStats = await _db.Reviews
+            .GroupBy(review => review.DoctorId)
+            .Select(group => new { DoctorId = group.Key, Count = group.Count(), Average = group.Average(review => (double)review.Stars) })
+            .ToListAsync(cancellationToken);
+        var reviewMap = reviewStats.ToDictionary(item => item.DoctorId);
+        var savedIds = viewerPatientId is Guid patientId
+            ? await _db.SavedDoctors.Where(item => item.PatientId == patientId).Select(item => item.DoctorId).ToListAsync(cancellationToken)
+            : new List<Guid>();
+        var savedSet = savedIds.ToHashSet();
 
         var foldedSearch = Fold(search);
         var foldedSpecialization = Fold(specialization);
@@ -100,6 +110,9 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
                     row.Bio,
                     row.AvatarData,
                     row.VisitPrice,
+                    reviewMap.TryGetValue(row.Id, out var stat) ? Math.Round(stat.Average, 1) : null,
+                    stat?.Count ?? 0,
+                    savedSet.Contains(row.Id),
                     nextMap.TryGetValue(row.Id, out var nextAt) ? nextAt : null);
             })
             .Where(item =>
@@ -374,6 +387,79 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
         }
 
         await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ReviewItem>> ReviewsAsync(Guid doctorId, Guid? viewerPatientId, CancellationToken cancellationToken)
+    {
+        var rows = await (
+            from review in _db.Reviews
+            join patient in _db.Patients on review.PatientId equals patient.Id
+            join user in _db.Users on patient.UserId equals user.Id
+            where review.DoctorId == doctorId
+            orderby review.CreatedAt descending
+            select new { review.Id, review.PatientId, user.FullName, review.Stars, review.Text, review.CreatedAt }).ToListAsync(cancellationToken);
+        return rows.Select(row => new ReviewItem(
+            row.Id,
+            row.FullName,
+            row.Stars,
+            row.Text,
+            row.CreatedAt,
+            viewerPatientId is Guid viewer && viewer == row.PatientId)).ToList();
+    }
+
+    public async Task WriteReviewAsync(Guid patientId, Guid doctorId, int stars, string text, CancellationToken cancellationToken)
+    {
+        if (!await _db.Doctors.AnyAsync(doctor => doctor.Id == doctorId, cancellationToken))
+        {
+            throw new NotFoundException("Nie ma takiego lekarza.");
+        }
+
+        if (!await _db.Patients.AnyAsync(patient => patient.Id == patientId, cancellationToken))
+        {
+            throw new ForbiddenException("To konto pacjenta nie jest w bazie. Wyloguj się i zaloguj ponownie.");
+        }
+
+        var now = DateTime.UtcNow;
+        var existing = await _db.Reviews.FirstOrDefaultAsync(
+            review => review.PatientId == patientId && review.DoctorId == doctorId,
+            cancellationToken);
+        if (existing is null)
+        {
+            _db.Reviews.Add(Review.Write(patientId, doctorId, stars, text, now));
+        }
+        else
+        {
+            existing.Revise(stars, text, now);
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<bool> ToggleSavedAsync(Guid patientId, Guid doctorId, CancellationToken cancellationToken)
+    {
+        if (!await _db.Doctors.AnyAsync(doctor => doctor.Id == doctorId, cancellationToken))
+        {
+            throw new NotFoundException("Nie ma takiego lekarza.");
+        }
+
+        if (!await _db.Patients.AnyAsync(patient => patient.Id == patientId, cancellationToken))
+        {
+            throw new ForbiddenException("To konto pacjenta nie jest w bazie. Wyloguj się i zaloguj ponownie.");
+        }
+
+        var existing = await _db.SavedDoctors.FirstOrDefaultAsync(
+            item => item.PatientId == patientId && item.DoctorId == doctorId,
+            cancellationToken);
+        if (existing is null)
+        {
+            _db.SavedDoctors.Add(SavedDoctor.Create(patientId, doctorId));
+            await _db.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+
+        _db.SavedDoctors.Remove(existing);
+        await _db.SaveChangesAsync(cancellationToken);
+        return false;
     }
 
     public async Task EditAsync(Guid doctorId, Guid slotId, bool closed, string? note, CancellationToken cancellationToken)

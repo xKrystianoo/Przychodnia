@@ -181,6 +181,20 @@ static async Task PrepareDatabase(WebApplication app)
         ALTER TABLE time_slots ADD COLUMN IF NOT EXISTS "IsClosed" boolean NOT NULL DEFAULT false;
         ALTER TABLE time_slots ADD COLUMN IF NOT EXISTS "Note" character varying(200);
         ALTER TABLE doctors ADD COLUMN IF NOT EXISTS "VisitPrice" numeric(8,2) NOT NULL DEFAULT 150;
+        CREATE TABLE IF NOT EXISTS reviews (
+            "Id" uuid NOT NULL PRIMARY KEY,
+            "PatientId" uuid NOT NULL,
+            "DoctorId" uuid NOT NULL,
+            "Stars" integer NOT NULL,
+            "Text" character varying(1000) NOT NULL,
+            "CreatedAt" timestamp with time zone NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS "IX_reviews_PatientId_DoctorId" ON reviews ("PatientId", "DoctorId");
+        CREATE TABLE IF NOT EXISTS saved_doctors (
+            "PatientId" uuid NOT NULL,
+            "DoctorId" uuid NOT NULL,
+            PRIMARY KEY ("PatientId", "DoctorId")
+        );
         """);
     await ClinicSeeder.SeedAsync(db, scope.ServiceProvider.GetRequiredService<IPasswordHasher>());
     await ClinicSeeder.EnsureHorizonAsync(db);

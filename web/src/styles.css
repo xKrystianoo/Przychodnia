@@ -208,17 +208,94 @@ button:disabled { opacity: 0.55; cursor: default; }
 }
 
 .doctor-card {
+  position: relative;
   text-align: left;
   background: white;
   color: var(--ink);
   border: 1px solid var(--line);
   border-radius: 1rem;
   padding: 0.9rem;
+}
+.card-open {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 0 2.2rem 0 0;
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 0.75rem;
   align-items: start;
 }
+.heart {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.55rem;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: white;
+  color: #b7aea3;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+.heart.on { color: #9a3048; background: #fff4f6; border-color: #f0d0d8; }
+.stars { color: #c4842a; letter-spacing: 0.04em; margin-right: 0.35rem; }
+.star-pick { display: flex; gap: 0.25rem; }
+.star, .star-pick .star {
+  border: 0;
+  background: transparent;
+  color: #d5c7b6;
+  font-size: 1.45rem;
+  line-height: 1;
+  padding: 0;
+}
+.star.on { color: #c4842a; }
+.brand-btn {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  text-align: left;
+  padding: 0;
+}
+.menu-wrap { position: relative; }
+.who-btn {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.15rem;
+}
+.menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.45rem);
+  z-index: 20;
+  min-width: 15rem;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  box-shadow: var(--shadow);
+  display: grid;
+  padding: 0.35rem;
+}
+.menu button {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  border-radius: 0.6rem;
+  padding: 0.55rem 0.7rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+.menu button:hover { background: var(--teal-soft); }
 .doctor-card:hover { border-color: #b7ddd8; box-shadow: var(--shadow); }
 .doctor-card strong, .doctor-card .spec, .doctor-card .meta { display: block; }
 .doctor-card .spec { color: var(--teal-dark); font-weight: 700; margin-top: 0.15rem; }

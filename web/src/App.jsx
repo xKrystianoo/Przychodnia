@@ -93,15 +93,32 @@ export default function App() {
     const raw = sessionStorage.getItem("przychodnia");
     return raw ? JSON.parse(raw) : null;
   });
+  const [page, setPage] = useState("search");
+  const [menuOpen, setMenuOpen] = useState(false);
 
   function login(next) {
     sessionStorage.setItem("przychodnia", JSON.stringify(next));
     setSession(next);
+    setPage("search");
+    setMenuOpen(false);
   }
 
   function logout() {
     sessionStorage.removeItem("przychodnia");
     setSession(null);
+    setMenuOpen(false);
+  }
+
+  function home() {
+    setPage("search");
+    setMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function openPage(next) {
+    setPage(next);
+    setMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   if (!session) return <Login onSuccess={login} />;
@@ -109,30 +126,40 @@ export default function App() {
   return (
     <>
       <header className="topbar">
-        <div className="brand">
+        <button type="button" className="brand-btn" onClick={home}>
           <span className="mark" aria-hidden="true">+</span>
           <div>
             <strong>Przychodnia</strong>
             <p>{ROLE[session.role] || session.role}</p>
           </div>
-        </div>
+        </button>
         <div className="who">
-          <Avatar name={session.fullName} photo={session.avatarData} />
-          <span>{session.fullName}</span>
+          {session.role === "Patient" ? (
+            <div className="menu-wrap">
+              <button type="button" className="who-btn" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>
+                <Avatar name={session.fullName} photo={session.avatarData} />
+                <span>{session.fullName}</span>
+              </button>
+              {menuOpen && (
+                <div className="menu" role="menu">
+                  <button type="button" onClick={() => openPage("profile")}>Mój profil</button>
+                  <button type="button" onClick={() => openPage("records")}>Kartoteka</button>
+                  <button type="button" onClick={() => openPage("saved")}>Zapisani specjaliści</button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <Avatar name={session.fullName} photo={session.avatarData} />
+              <span>{session.fullName}</span>
+            </>
+          )}
           <button className="secondary" onClick={logout}>Wyloguj</button>
         </div>
       </header>
-      {session.role === "Patient" && (
-        <nav className="subnav">
-          <a href="#umow">Umów wizytę</a>
-          <a href="#moje-wizyty">Moje wizyty</a>
-          <a href="#kartoteka">Kartoteka</a>
-          <a href="#profil">Mój profil</a>
-        </nav>
-      )}
       <main className="layout">
         <section className="stack">
-          {session.role === "Patient" && <PatientDesk session={session} onSession={login} />}
+          {session.role === "Patient" && <PatientDesk session={session} onSession={login} page={page} onPage={openPage} />}
           {session.role === "Doctor" && <DoctorDesk session={session} onSession={login} />}
           {session.role === "Reception" && <ReceptionDesk session={session} />}
         </section>
@@ -678,7 +705,116 @@ function PaymentScreen({ payment, token, onPaid, onLeave }) {
   );
 }
 
-function PatientDesk({ session, onSession }) {
+function opinie(count) {
+  if (count === 1) return "opinia";
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "opinie";
+  return "opinii";
+}
+
+function RatingLine({ rating, count }) {
+  if (!count) return <span className="meta">Brak opinii</span>;
+  const rounded = Math.round(rating);
+  return (
+    <span className="meta rating">
+      <span className="stars" aria-hidden="true">{"★".repeat(rounded)}{"☆".repeat(5 - rounded)}</span>
+      {Number(rating).toFixed(1).replace(".", ",")} · {count} {opinie(count)}
+    </span>
+  );
+}
+
+function DoctorCard({ doctor, onOpen, onSave }) {
+  return (
+    <article className="doctor-card">
+      <button type="button" className="card-open" onClick={() => onOpen(doctor.id)}>
+        <Avatar name={doctor.fullName} photo={doctor.avatarData} />
+        <span>
+          <strong>{doctor.title} {doctor.fullName}</strong>
+          <span className="spec">{doctor.specialization}</span>
+          <span className="meta">{doctor.city} · {doctor.hoursLabel} · {zloty(doctor.visitPrice)}</span>
+          <RatingLine rating={doctor.rating} count={doctor.reviewCount} />
+          <span className="meta">{doctor.nextFreeAt ? `Najbliższy wolny: ${when(doctor.nextFreeAt)}` : "Brak wolnego terminu"}</span>
+        </span>
+      </button>
+      <button
+        type="button"
+        className={doctor.saved ? "heart on" : "heart"}
+        aria-pressed={doctor.saved}
+        aria-label={doctor.saved ? "Usuń z zapisanych" : "Zapisz specjalistę"}
+        onClick={() => onSave(doctor)}
+      >
+        {doctor.saved ? "♥" : "♡"}
+      </button>
+    </article>
+  );
+}
+
+function ReviewPanel({ doctorId, token, onChanged }) {
+  const [rows, setRows] = useState([]);
+  const [stars, setStars] = useState(5);
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  async function load() {
+    const data = await api(`/api/doctors/${doctorId}/reviews`, { token });
+    setRows(data);
+    const mine = data.find((row) => row.mine);
+    if (mine) {
+      setStars(mine.stars);
+      setText(mine.text);
+    }
+  }
+
+  useEffect(() => {
+    load().catch((reason) => setError(reason.message));
+  }, [doctorId]);
+
+  async function submit(event) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    try {
+      await api(`/api/doctors/${doctorId}/reviews`, { token, method: "POST", body: { stars, text } });
+      setMessage("Opinia zapisana.");
+      await load();
+      onChanged?.();
+    } catch (reason) {
+      setError(reason.message);
+    }
+  }
+
+  return (
+    <div className="stack">
+      <h3>Opinie</h3>
+      {rows.filter((row) => !row.mine).length === 0 && !rows.some((row) => row.mine) && <p className="hint">Ten lekarz nie ma jeszcze opinii.</p>}
+      {rows.filter((row) => !row.mine).map((row) => (
+        <article className="record" key={row.id}>
+          <strong>{row.patientName}</strong>
+          <span className="stars">{"★".repeat(row.stars)}{"☆".repeat(5 - row.stars)}</span>
+          <div>{row.text}</div>
+        </article>
+      ))}
+      <form className="stack" onSubmit={submit}>
+        <p className="hint">{rows.some((row) => row.mine) ? "Twoja opinia" : "Twoja ocena"}</p>
+        <div className="star-pick">
+          {[1, 2, 3, 4, 5].map((value) => (
+            <button type="button" key={value} className={value <= stars ? "star on" : "star"} onClick={() => setStars(value)} aria-label={`${value} ${value === 1 ? "gwiazdka" : "gwiazdek"}`}>★</button>
+          ))}
+        </div>
+        <label>Opinia
+          <textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="Jak minęła wizyta?" />
+        </label>
+        {message && <p className="ok">{message}</p>}
+        {error && <p className="error">{error}</p>}
+        <button className="primary" type="submit">Zapisz opinię</button>
+      </form>
+    </div>
+  );
+}
+
+function PatientDesk({ session, onSession, page, onPage }) {
   const [doctors, setDoctors] = useState([]);
   const [selectedId, setSelectedId] = useState("");
   const [slots, setSlots] = useState([]);
@@ -708,11 +844,31 @@ function PatientDesk({ session, onSession }) {
     reload("").catch((reason) => setError(reason.message));
   }, []);
 
+  useEffect(() => {
+    if (page === "search") {
+      setSelectedId("");
+      setPayment(null);
+      setConfirm(null);
+      setSlots([]);
+    }
+  }, [page]);
+
   async function openDoctor(id) {
     setSelectedId(id);
     setError("");
     setMessage("");
+    onPage("doctor");
     setSlots(await api(`/api/doctors/${id}/slots`, { token: session.token }));
+  }
+
+  async function toggleSave(doctor) {
+    setError("");
+    try {
+      const result = await api(`/api/doctors/${doctor.id}/save`, { token: session.token, method: "POST" });
+      setDoctors((rows) => rows.map((item) => item.id === doctor.id ? { ...item, saved: result.saved } : item));
+    } catch (reason) {
+      setError(reason.message);
+    }
   }
 
   async function startHold() {
@@ -729,6 +885,7 @@ function PatientDesk({ session, onSession }) {
         visitPrice: hold.visitPrice,
         doctorName: selected ? `${selected.title} ${selected.fullName}` : "Wizyta"
       });
+      onPage("payment");
       await reload(selectedId);
     } catch (reason) {
       setError(reason.message);
@@ -742,7 +899,6 @@ function PatientDesk({ session, onSession }) {
       await api("/api/appointments", { token: session.token, method: "POST", body: { slotId } });
       setMessage("Wizyta zapisana. Powiadomienie dojdzie osobno, z kolejki.");
       await reload(selectedId);
-      document.getElementById("moje-wizyty")?.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (reason) {
       setError(reason.message);
       requestAnimationFrame(() => document.querySelector("#umow .error")?.scrollIntoView({ block: "center" }));
@@ -777,25 +933,26 @@ function PatientDesk({ session, onSession }) {
 
   return (
     <>
-      {payment && (
+      {page === "payment" && payment && (
         <PaymentScreen
           payment={payment}
           token={session.token}
           onPaid={async () => {
             setPayment(null);
             setMessage("Wizyta zapisana. Powiadomienie dojdzie osobno, z kolejki.");
-            await reload(selectedId);
-            document.getElementById("moje-wizyty")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            onPage("search");
+            await reload("");
           }}
           onLeave={(text) => {
             setPayment(null);
             if (text) setMessage(text);
+            onPage("doctor");
             reload(selectedId);
           }}
         />
       )}
-      {!payment && <section className="panel stack" id="umow">
-        {!selected && (
+      {page === "search" && <section className="panel stack" id="umow">
+        {(
           <div className="hero">
             <h2>Umów wizytę</h2>
             <p className="lede">Wybierz specjalizację, miasto albo lekarza. Godziny przyjęć są na karcie, a terminy biorą się tylko z tych godzin.</p>
@@ -821,29 +978,25 @@ function PatientDesk({ session, onSession }) {
             <p className="hint">{doctorsLabel(visible.length)}</p>
             <div className="cards">
               {visible.map((doctor) => (
-                <button type="button" className="doctor-card" key={doctor.id} onClick={() => openDoctor(doctor.id)}>
-                  <Avatar name={doctor.fullName} photo={doctor.avatarData} />
-                  <span>
-                    <strong>{doctor.title} {doctor.fullName}</strong>
-                    <span className="spec">{doctor.specialization}</span>
-                    <span className="meta">{doctor.city} · {doctor.hoursLabel} · {zloty(doctor.visitPrice)}</span>
-                    <span className="meta">{doctor.nextFreeAt ? `Najbliższy wolny: ${when(doctor.nextFreeAt)}` : "Brak wolnego terminu"}</span>
-                  </span>
-                </button>
+                <DoctorCard key={doctor.id} doctor={doctor} onOpen={openDoctor} onSave={toggleSave} />
               ))}
             </div>
             {visible.length === 0 && <p>Nie ma lekarza dla tych kryteriów.</p>}
           </div>
         )}
-
-        {selected && (
+        {message && <p className="ok">{message}</p>}
+        {error && <p className="error">{error}</p>}
+      </section>}
+      {page === "doctor" && selected && (
+        <section className="panel stack">
           <div className="stack">
-            <button type="button" className="secondary back" onClick={() => { setSelectedId(""); setSlots([]); }}>Wróć do listy</button>
+            <button type="button" className="secondary back" onClick={() => onPage("search")}>Wróć do listy</button>
             <div className="profile-head">
               <Avatar name={selected.fullName} photo={selected.avatarData} large />
               <div className="profile-copy">
                 <p className="kicker">{selected.specialization}</p>
                 <h2>{selected.title} {selected.fullName}</h2>
+                <RatingLine rating={selected.rating} count={selected.reviewCount} />
                 <p className="lede">{selected.clinicName}, {selected.street}, {selected.city}</p>
               </div>
             </div>
@@ -853,6 +1006,7 @@ function PatientDesk({ session, onSession }) {
               <div className="fact"><span>Wizyta</span>{zloty(selected.visitPrice)} · 30 min</div>
               <div className="fact"><span>Najbliższy wolny</span>{selected.nextFreeAt ? when(selected.nextFreeAt) : "brak"}</div>
             </div>
+            <ReviewPanel doctorId={selected.id} token={session.token} onChanged={() => reload(selected.id)} />
             {message && <p className="ok">{message}</p>}
             {error && <p className="error">{error}</p>}
             <ScheduleView
@@ -868,13 +1022,16 @@ function PatientDesk({ session, onSession }) {
                   <span>Zajęty — pokaż odmowę</span>
                 </button>
               ) : slot.isHeld && slot.heldByMe ? (
-                <button type="button" className="time-btn hold" key={slot.slotId} onClick={() => setPayment({
-                  slotId: slot.slotId,
-                  startsAt: slot.startsAt,
-                  heldUntil: slot.heldUntil,
-                  visitPrice: slot.visitPrice,
-                  doctorName: `${selected.title} ${selected.fullName}`
-                })}>
+                <button type="button" className="time-btn hold" key={slot.slotId} onClick={() => {
+                  setPayment({
+                    slotId: slot.slotId,
+                    startsAt: slot.startsAt,
+                    heldUntil: slot.heldUntil,
+                    visitPrice: slot.visitPrice,
+                    doctorName: `${selected.title} ${selected.fullName}`
+                  });
+                  onPage("payment");
+                }}>
                   {timeOnly(slot.startsAt)}
                   <small>Dokończ płatność · {zloty(slot.visitPrice)} · <Remaining until={slot.heldUntil} /></small>
                 </button>
@@ -891,10 +1048,8 @@ function PatientDesk({ session, onSession }) {
               )}
             />
           </div>
-        )}
-        {!selected && message && <p className="ok">{message}</p>}
-        {!selected && error && <p className="error">{error}</p>}
-      </section>}
+        </section>
+      )}
       {confirm && (
         <div className="modal-back" role="dialog" aria-modal="true">
           <div className="modal">
@@ -909,7 +1064,7 @@ function PatientDesk({ session, onSession }) {
         </div>
       )}
 
-      <section className="panel stack" id="moje-wizyty">
+      {page === "search" && <section className="panel stack" id="moje-wizyty">
         <h2>Moje wizyty</h2>
         {upcoming.length === 0 && earlier.length === 0 && <p>Brak wizyt.</p>}
         {upcoming.map((visit) => (
@@ -919,9 +1074,9 @@ function PatientDesk({ session, onSession }) {
         {earlier.map((visit) => (
           <VisitCard key={visit.id} visit={visit} />
         ))}
-      </section>
+      </section>}
 
-      <section className="panel stack" id="profil">
+      {page === "profile" && <section className="panel stack" id="profil">
         <h2>Mój profil</h2>
         <p className="lede">Tu zmienisz swoje dane i zdjęcie. Widzą je tylko zalogowani w tej przychodni.</p>
         <ProfileEditor
@@ -929,9 +1084,22 @@ function PatientDesk({ session, onSession }) {
           role="Patient"
           onSaved={(form) => onSession({ ...session, fullName: form.fullName, avatarData: form.avatarData || null })}
         />
-      </section>
+      </section>}
 
-      <section className="panel stack" id="kartoteka">
+      {page === "saved" && (
+        <section className="panel stack">
+          <h2>Zapisani specjaliści</h2>
+          <p className="lede">Serce na karcie lekarza zapisuje go tutaj.</p>
+          <div className="cards">
+            {doctors.filter((doctor) => doctor.saved).map((doctor) => (
+              <DoctorCard key={doctor.id} doctor={doctor} onOpen={openDoctor} onSave={toggleSave} />
+            ))}
+          </div>
+          {doctors.every((doctor) => !doctor.saved) && <p>Nie masz zapisanych specjalistów.</p>}
+        </section>
+      )}
+
+      {page === "records" && <section className="panel stack" id="kartoteka">
         <h2>Kartoteka</h2>
         <p className="hint">Diagnoza i zalecenia pojawiają się tylko po wizycie zakończonej przez lekarza.</p>
         {history.length === 0 && <p>Po zakończonej wizycie pojawią się tu diagnoza i zalecenia.</p>}
@@ -943,7 +1111,7 @@ function PatientDesk({ session, onSession }) {
             <div>Zalecenia: {record.recommendations}</div>
           </article>
         ))}
-      </section>
+      </section>}
     </>
   );
 }
