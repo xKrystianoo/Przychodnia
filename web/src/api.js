@@ -8,9 +8,21 @@ export async function api(path, { token, method = "GET", body } = {}) {
     body: body ? JSON.stringify(body) : undefined
   });
   const text = await response.text();
-  const data = text ? JSON.parse(text) : null;
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      if (!response.ok) {
+        throw new Error(text.replace(/\s+/g, " ").slice(0, 300));
+      }
+
+      throw new Error("Odpowiedź serwera nie jest JSON.");
+    }
+  }
+
   if (!response.ok) {
-    throw new Error(data?.error || "Żądanie nie powiodło się.");
+    throw new Error(data?.error || data?.title || "Żądanie nie powiodło się.");
   }
   return data;
 }

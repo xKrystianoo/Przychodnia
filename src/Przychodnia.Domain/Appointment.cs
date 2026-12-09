@@ -19,6 +19,11 @@ public sealed class Appointment
 
     public static Appointment Schedule(Guid patientId, TimeSlot slot, DateTime nowUtc)
     {
+        return Schedule(patientId, slot, nowUtc, requireHold: false);
+    }
+
+    public static Appointment Schedule(Guid patientId, TimeSlot slot, DateTime nowUtc, bool requireHold)
+    {
         if (patientId == Guid.Empty)
         {
             throw new DomainException("Rezerwacja wymaga pacjenta.");
@@ -29,7 +34,19 @@ public sealed class Appointment
             throw new DomainException("Nie można rezerwować terminu, który już minął.");
         }
 
+        slot.ReleaseExpiredHold(nowUtc);
+        if (slot.HasActiveHold(nowUtc) && !slot.HasActiveHold(patientId, nowUtc))
+        {
+            throw new DomainException("Termin jest w trakcie płatności innego pacjenta.");
+        }
+
+        if (requireHold && !slot.IsBooked && !slot.HasActiveHold(patientId, nowUtc))
+        {
+            throw new DomainException("Czas na płatność minął albo termin nie został potwierdzony.");
+        }
+
         slot.MarkBooked();
+        slot.ClearHold();
 
         return new Appointment
         {
@@ -37,8 +54,8 @@ public sealed class Appointment
             PatientId = patientId,
             DoctorId = slot.DoctorId,
             SlotId = slot.Id,
-            StartsAt = slot.StartsAt,
-            EndsAt = slot.EndsAt,
+            StartsAt = AsUtc(slot.StartsAt),
+            EndsAt = AsUtc(slot.EndsAt),
             Status = AppointmentStatus.Scheduled
         };
     }
@@ -69,6 +86,28 @@ public sealed class Appointment
         EnsureSameSlot(slot);
         Status = AppointmentStatus.Cancelled;
         slot.Release();
+    }
+
+    public static Appointment ImportCompleted(
+        Guid patientId,
+        TimeSlot slot,
+        string diagnosis,
+        string recommendations,
+        DateTime recordedAtUtc)
+    {
+        slot.MarkBooked();
+        var appointment = new Appointment
+        {
+            Id = Guid.NewGuid(),
+            PatientId = patientId,
+            DoctorId = slot.DoctorId,
+            SlotId = slot.Id,
+            StartsAt = AsUtc(slot.StartsAt),
+            EndsAt = AsUtc(slot.EndsAt),
+            Status = AppointmentStatus.Scheduled
+        };
+        appointment.Complete(diagnosis, recommendations, recordedAtUtc);
+        return appointment;
     }
 
     public void MarkNoShow()

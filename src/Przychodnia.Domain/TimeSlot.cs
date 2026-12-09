@@ -6,11 +6,17 @@ public sealed class TimeSlot
     {
     }
 
+    public static readonly TimeSpan PaymentWindow = TimeSpan.FromMinutes(10);
+
     public Guid Id { get; private set; }
     public Guid DoctorId { get; private set; }
     public DateTime StartsAt { get; private set; }
     public DateTime EndsAt { get; private set; }
     public bool IsBooked { get; private set; }
+    public bool IsClosed { get; private set; }
+    public string? Note { get; private set; }
+    public Guid? HeldByPatientId { get; private set; }
+    public DateTime? HeldUntil { get; private set; }
 
     public static TimeSlot Open(
         Guid doctorId,
@@ -46,7 +52,117 @@ public sealed class TimeSlot
             throw new SlotAlreadyBookedException();
         }
 
+        if (IsClosed)
+        {
+            throw new DomainException("Ten termin jest zamknięty przez lekarza.");
+        }
+
         IsBooked = true;
+    }
+
+    public void Close(string? note, DateTime nowUtc)
+    {
+        ReleaseExpiredHold(nowUtc);
+        if (IsBooked)
+        {
+            throw new DomainException("Nie można zamknąć terminu, który ma wizytę.");
+        }
+
+        if (HasActiveHold(nowUtc))
+        {
+            throw new DomainException("Nie można zamknąć terminu, który jest w trakcie płatności.");
+        }
+
+        IsClosed = true;
+        SetNote(note);
+    }
+
+    public void Reopen()
+    {
+        IsClosed = false;
+    }
+
+    public void SetNote(string? note)
+    {
+        var value = (note ?? "").Trim();
+        if (value.Length > 200)
+        {
+            throw new DomainException("Notatka może mieć najwyżej 200 znaków.");
+        }
+
+        Note = value.Length == 0 ? null : value;
+    }
+
+    public bool HasActiveHold(DateTime nowUtc)
+    {
+        return HeldByPatientId is not null && HeldUntil is DateTime until && until > AsUtc(nowUtc);
+    }
+
+    public bool HasActiveHold(Guid patientId, DateTime nowUtc)
+    {
+        return HasActiveHold(nowUtc) && HeldByPatientId == patientId;
+    }
+
+    public void Hold(Guid patientId, DateTime untilUtc, DateTime nowUtc)
+    {
+        if (patientId == Guid.Empty)
+        {
+            throw new DomainException("Rezerwacja wymaga pacjenta.");
+        }
+
+        ReleaseExpiredHold(nowUtc);
+        if (IsBooked)
+        {
+            throw new SlotAlreadyBookedException();
+        }
+
+        if (IsClosed)
+        {
+            throw new DomainException("Ten termin jest zamknięty przez lekarza.");
+        }
+
+        if (HasActiveHold(nowUtc) && HeldByPatientId != patientId)
+        {
+            throw new DomainException("Termin jest w trakcie płatności innego pacjenta.");
+        }
+
+        if (untilUtc <= nowUtc)
+        {
+            throw new DomainException("Czas płatności musi być w przyszłości.");
+        }
+
+        HeldByPatientId = patientId;
+        HeldUntil = AsUtc(untilUtc);
+    }
+
+    public void ReleaseHold(Guid patientId, DateTime nowUtc)
+    {
+        ReleaseExpiredHold(nowUtc);
+        if (HeldByPatientId is null)
+        {
+            return;
+        }
+
+        if (HeldByPatientId != patientId)
+        {
+            throw new DomainException("To nie jest Twoja płatność.");
+        }
+
+        ClearHold();
+    }
+
+    public void ReleaseExpiredHold(DateTime nowUtc)
+    {
+        if (HeldUntil is DateTime until && until <= AsUtc(nowUtc))
+        {
+            ClearHold();
+        }
+    }
+
+    public void ClearHold()
+    {
+        HeldByPatientId = null;
+        HeldUntil = null;
     }
 
     public void Release()

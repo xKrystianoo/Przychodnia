@@ -16,6 +16,8 @@ public sealed class ClinicDbContext : DbContext
     public DbSet<TimeSlot> TimeSlots => Set<TimeSlot>();
     public DbSet<Appointment> Appointments => Set<Appointment>();
     public DbSet<NotificationRecord> Notifications => Set<NotificationRecord>();
+    public DbSet<Review> Reviews => Set<Review>();
+    public DbSet<SavedDoctor> SavedDoctors => Set<SavedDoctor>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -27,6 +29,7 @@ public sealed class ClinicDbContext : DbContext
             entity.HasIndex(user => user.Email).IsUnique();
             entity.Property(user => user.FullName).HasMaxLength(200).IsRequired();
             entity.Property(user => user.PasswordHash).HasMaxLength(500).IsRequired();
+            entity.Property(user => user.AvatarData).HasColumnType("text");
             entity.Property(user => user.Role).HasConversion<string>().HasMaxLength(20);
         });
 
@@ -34,6 +37,8 @@ public sealed class ClinicDbContext : DbContext
         {
             entity.ToTable("patients");
             entity.HasKey(patient => patient.Id);
+            entity.Property(patient => patient.Phone).HasMaxLength(40).IsRequired();
+            entity.Property(patient => patient.DateOfBirth).HasColumnType("date");
             entity.HasIndex(patient => patient.UserId).IsUnique();
             entity.HasOne<UserAccount>().WithMany().HasForeignKey(patient => patient.UserId);
         });
@@ -43,7 +48,13 @@ public sealed class ClinicDbContext : DbContext
             entity.ToTable("doctors");
             entity.HasKey(doctor => doctor.Id);
             entity.HasIndex(doctor => doctor.UserId).IsUnique();
+            entity.Property(doctor => doctor.Title).HasMaxLength(40).IsRequired();
             entity.Property(doctor => doctor.Specialization).HasMaxLength(120).IsRequired();
+            entity.Property(doctor => doctor.City).HasMaxLength(80).IsRequired();
+            entity.Property(doctor => doctor.ClinicName).HasMaxLength(160).IsRequired();
+            entity.Property(doctor => doctor.Street).HasMaxLength(160).IsRequired();
+            entity.Property(doctor => doctor.Bio).HasMaxLength(2000).IsRequired();
+            entity.Property(doctor => doctor.VisitPrice).HasPrecision(8, 2);
             entity.HasOne<UserAccount>().WithMany().HasForeignKey(doctor => doctor.UserId);
         });
 
@@ -59,6 +70,7 @@ public sealed class ClinicDbContext : DbContext
         {
             entity.ToTable("time_slots");
             entity.HasKey(slot => slot.Id);
+            entity.Property(slot => slot.Note).HasMaxLength(200);
             entity.HasIndex(slot => new { slot.DoctorId, slot.StartsAt }).IsUnique();
             entity.HasOne<Doctor>().WithMany().HasForeignKey(slot => slot.DoctorId);
         });
@@ -74,6 +86,24 @@ public sealed class ClinicDbContext : DbContext
             entity.HasOne<Patient>().WithMany().HasForeignKey(appointment => appointment.PatientId);
             entity.HasOne<Doctor>().WithMany().HasForeignKey(appointment => appointment.DoctorId);
             entity.HasOne<TimeSlot>().WithMany().HasForeignKey(appointment => appointment.SlotId);
+        });
+
+        modelBuilder.Entity<Review>(entity =>
+        {
+            entity.ToTable("reviews");
+            entity.HasKey(review => review.Id);
+            entity.Property(review => review.Text).HasMaxLength(1000).IsRequired();
+            entity.HasIndex(review => new { review.PatientId, review.DoctorId }).IsUnique();
+            entity.HasOne<Patient>().WithMany().HasForeignKey(review => review.PatientId);
+            entity.HasOne<Doctor>().WithMany().HasForeignKey(review => review.DoctorId);
+        });
+
+        modelBuilder.Entity<SavedDoctor>(entity =>
+        {
+            entity.ToTable("saved_doctors");
+            entity.HasKey(item => new { item.PatientId, item.DoctorId });
+            entity.HasOne<Patient>().WithMany().HasForeignKey(item => item.PatientId);
+            entity.HasOne<Doctor>().WithMany().HasForeignKey(item => item.DoctorId);
         });
 
         modelBuilder.Entity<NotificationRecord>(entity =>

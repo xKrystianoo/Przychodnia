@@ -21,22 +21,20 @@ public sealed class BookAppointmentHandler
         {
             var slot = await context.LockSlotAsync(slotId, cancellationToken)
                 ?? throw new NotFoundException("Nie ma takiego terminu.");
-            var created = Appointment.Schedule(patientId, slot, _clock.UtcNow);
+            if (!await context.PatientExistsAsync(patientId, cancellationToken))
+            {
+                throw new ForbiddenException("To konto pacjenta nie jest w bazie. Wyloguj się i zaloguj ponownie.");
+            }
+
+            var created = Appointment.Schedule(patientId, slot, _clock.UtcNow, requireHold: true);
             await context.AddAppointmentAsync(created, cancellationToken);
             return created;
         }, cancellationToken);
 
         await _publisher.PublishAsync(
-            new VisitNotice(appointment.Id, "booked", Describe("Nowa rezerwacja", appointment.StartsAt)),
+            new VisitNotice(appointment.Id, "booked", ClinicTime.Describe("Nowa rezerwacja", appointment.StartsAt)),
             cancellationToken);
 
         return appointment.Id;
-    }
-
-    internal static string Describe(string title, DateTime startsAtUtc)
-    {
-        var zone = TimeZoneInfo.FindSystemTimeZoneById("Central European Standard Time");
-        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(startsAtUtc, DateTimeKind.Utc), zone);
-        return $"{title}: {local:dd.MM.yyyy HH:mm}";
     }
 }

@@ -20,6 +20,9 @@ public static class DependencyInjection
         services.AddScoped<IUserDirectory>(provider => provider.GetRequiredService<ClinicStore>());
         services.AddScoped<IClinicQuery>(provider => provider.GetRequiredService<ClinicStore>());
         services.AddScoped<INotificationLog>(provider => provider.GetRequiredService<ClinicStore>());
+        services.AddScoped<IProfileStore>(provider => provider.GetRequiredService<ClinicStore>());
+        services.AddScoped<ISlotEditor>(provider => provider.GetRequiredService<ClinicStore>());
+        services.AddScoped<IDoctorFeedback>(provider => provider.GetRequiredService<ClinicStore>());
         services.AddSingleton<IPasswordHasher, PasswordHasherAdapter>();
         services.AddSingleton<IClinicClock, SystemClinicClock>();
         services.AddSingleton(provider => new RabbitMqNotifications(
@@ -32,6 +35,8 @@ public static class DependencyInjection
         services.AddHostedService(provider => provider.GetRequiredService<RabbitMqNotifications>());
 
         services.AddScoped<BookAppointmentHandler>();
+        services.AddScoped<HoldSlotHandler>();
+        services.AddScoped<ReleaseHoldHandler>();
         services.AddScoped<CancelAppointmentHandler>();
         services.AddScoped<CompleteAppointmentHandler>();
         services.AddScoped<NoShowAppointmentHandler>();
