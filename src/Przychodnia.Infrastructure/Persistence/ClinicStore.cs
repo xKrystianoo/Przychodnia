@@ -278,6 +278,11 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
             return await _db.Appointments.FirstOrDefaultAsync(appointment => appointment.Id == appointmentId, cancellationToken);
         }
 
+        public Task<bool> PatientExistsAsync(Guid patientId, CancellationToken cancellationToken)
+        {
+            return _db.Patients.AnyAsync(patient => patient.Id == patientId, cancellationToken);
+        }
+
         public Task AddAppointmentAsync(Appointment appointment, CancellationToken cancellationToken)
         {
             return _db.Appointments.AddAsync(appointment, cancellationToken).AsTask();

@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Przychodnia.Application;
@@ -95,6 +96,16 @@ app.Use(async (context, next) =>
     {
         await WriteError(context, StatusCodes.Status403Forbidden, exception.Message);
     }
+    catch (DbUpdateException exception)
+    {
+        LogFailure(context, exception);
+        await WriteError(context, StatusCodes.Status500InternalServerError, SaveFailureMessage(exception));
+    }
+    catch (Exception exception) when (!context.Response.HasStarted)
+    {
+        LogFailure(context, exception);
+        await WriteError(context, StatusCodes.Status500InternalServerError, exception.Message);
+    }
 });
 
 if (app.Environment.IsDevelopment())
@@ -109,8 +120,38 @@ app.Run();
 
 static async Task WriteError(HttpContext context, int status, string message)
 {
+    if (context.Response.HasStarted)
+    {
+        return;
+    }
+
     context.Response.StatusCode = status;
+    context.Response.ContentType = "application/json; charset=utf-8";
     await context.Response.WriteAsJsonAsync(new { error = message });
+}
+
+static void LogFailure(HttpContext context, Exception exception)
+{
+    var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Przychodnia.Api");
+    logger.LogError(exception, "Błąd API {Method} {Path}", context.Request.Method, context.Request.Path);
+}
+
+static string SaveFailureMessage(Exception exception)
+{
+    var root = exception;
+    while (root.InnerException is not null)
+    {
+        root = root.InnerException;
+    }
+
+    if (root.Message.Contains("FK_appointments_patients_PatientId", StringComparison.Ordinal))
+    {
+        return "To konto pacjenta nie jest w bazie. Wyloguj się i zaloguj ponownie.";
+    }
+
+    return string.IsNullOrWhiteSpace(root.Message)
+        ? "Nie udało się zapisać wizyty."
+        : root.Message;
 }
 
 static async Task PrepareDatabase(WebApplication app)

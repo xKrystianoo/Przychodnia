@@ -8,6 +8,17 @@ public class AppointmentRulesTests
     private static readonly TimeZoneInfo Zone = TimeZoneInfo.Utc;
 
     [Fact]
+    public void Rezerwacja_zapisuje_poczatek_i_koniec_jako_UTC()
+    {
+        var start = new DateTime(2026, 11, 24, 10, 0, 0, DateTimeKind.Unspecified);
+        var appointment = Appointment.Schedule(Guid.NewGuid(), SlotAt(start), Now);
+
+        Assert.Equal(DateTimeKind.Utc, appointment.StartsAt.Kind);
+        Assert.Equal(DateTimeKind.Utc, appointment.EndsAt.Kind);
+        Assert.Equal(start.AddMinutes(30), appointment.EndsAt);
+    }
+
+    [Fact]
     public void Rezerwacja_wolnego_slotu_ustawia_Scheduled_i_blokuje_termin()
     {
         var patientId = Guid.NewGuid();

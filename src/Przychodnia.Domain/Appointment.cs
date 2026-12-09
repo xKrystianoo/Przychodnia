@@ -37,8 +37,8 @@ public sealed class Appointment
             PatientId = patientId,
             DoctorId = slot.DoctorId,
             SlotId = slot.Id,
-            StartsAt = slot.StartsAt,
-            EndsAt = slot.EndsAt,
+            StartsAt = AsUtc(slot.StartsAt),
+            EndsAt = AsUtc(slot.EndsAt),
             Status = AppointmentStatus.Scheduled
         };
     }
@@ -85,8 +85,8 @@ public sealed class Appointment
             PatientId = patientId,
             DoctorId = slot.DoctorId,
             SlotId = slot.Id,
-            StartsAt = slot.StartsAt,
-            EndsAt = slot.EndsAt,
+            StartsAt = AsUtc(slot.StartsAt),
+            EndsAt = AsUtc(slot.EndsAt),
             Status = AppointmentStatus.Scheduled
         };
         appointment.Complete(diagnosis, recommendations, recordedAtUtc);

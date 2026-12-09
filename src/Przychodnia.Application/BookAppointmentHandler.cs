@@ -21,6 +21,11 @@ public sealed class BookAppointmentHandler
         {
             var slot = await context.LockSlotAsync(slotId, cancellationToken)
                 ?? throw new NotFoundException("Nie ma takiego terminu.");
+            if (!await context.PatientExistsAsync(patientId, cancellationToken))
+            {
+                throw new ForbiddenException("To konto pacjenta nie jest w bazie. Wyloguj się i zaloguj ponownie.");
+            }
+
             var created = Appointment.Schedule(patientId, slot, _clock.UtcNow);
             await context.AddAppointmentAsync(created, cancellationToken);
             return created;

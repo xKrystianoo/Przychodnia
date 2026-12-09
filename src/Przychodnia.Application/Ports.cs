@@ -17,6 +17,7 @@ public interface IBookingContext
 {
     Task<TimeSlot?> LockSlotAsync(Guid slotId, CancellationToken cancellationToken);
     Task<Appointment?> LockAppointmentAsync(Guid appointmentId, CancellationToken cancellationToken);
+    Task<bool> PatientExistsAsync(Guid patientId, CancellationToken cancellationToken);
     Task AddAppointmentAsync(Appointment appointment, CancellationToken cancellationToken);
 }
 
