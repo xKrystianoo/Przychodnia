@@ -1015,7 +1015,6 @@ function PatientDesk({ session, onSession, page, onPage }) {
               <div className="fact"><span>Wizyta</span>{zloty(selected.visitPrice)} · 30 min</div>
               <div className="fact"><span>Najbliższy wolny</span>{selected.nextFreeAt ? when(selected.nextFreeAt) : "brak"}</div>
             </div>
-            <ReviewPanel doctorId={selected.id} token={session.token} onChanged={() => reload(selected.id)} />
             {message && <p className="ok">{message}</p>}
             {error && <p className="error">{error}</p>}
             <ScheduleView
@@ -1056,6 +1055,7 @@ function PatientDesk({ session, onSession, page, onPage }) {
                 </button>
               )}
             />
+            <ReviewPanel doctorId={selected.id} token={session.token} onChanged={() => reload(selected.id)} />
           </div>
         </section>
       )}
