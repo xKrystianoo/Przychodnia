@@ -242,6 +242,9 @@ button:disabled { opacity: 0.55; cursor: default; }
   line-height: 1;
 }
 .heart.on { color: #9a3048; background: #fff4f6; border-color: #f0d0d8; }
+.heart.inline { position: static; flex: none; }
+.name-row { display: flex; align-items: center; gap: 0.65rem; }
+.name-row h2 { margin: 0; }
 .stars { color: #c4842a; letter-spacing: 0.04em; margin-right: 0.35rem; }
 .star-pick { display: flex; gap: 0.25rem; }
 .star, .star-pick .star {

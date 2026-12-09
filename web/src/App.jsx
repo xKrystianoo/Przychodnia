@@ -724,6 +724,20 @@ function RatingLine({ rating, count }) {
   );
 }
 
+function HeartButton({ saved, onClick, inline }) {
+  return (
+    <button
+      type="button"
+      className={`heart${inline ? " inline" : ""}${saved ? " on" : ""}`}
+      aria-pressed={saved}
+      aria-label={saved ? "Usuń z zapisanych" : "Zapisz specjalistę"}
+      onClick={onClick}
+    >
+      {saved ? "♥" : "♡"}
+    </button>
+  );
+}
+
 function DoctorCard({ doctor, onOpen, onSave }) {
   return (
     <article className="doctor-card">
@@ -737,15 +751,7 @@ function DoctorCard({ doctor, onOpen, onSave }) {
           <span className="meta">{doctor.nextFreeAt ? `Najbliższy wolny: ${when(doctor.nextFreeAt)}` : "Brak wolnego terminu"}</span>
         </span>
       </button>
-      <button
-        type="button"
-        className={doctor.saved ? "heart on" : "heart"}
-        aria-pressed={doctor.saved}
-        aria-label={doctor.saved ? "Usuń z zapisanych" : "Zapisz specjalistę"}
-        onClick={() => onSave(doctor)}
-      >
-        {doctor.saved ? "♥" : "♡"}
-      </button>
+      <HeartButton saved={doctor.saved} onClick={() => onSave(doctor)} />
     </article>
   );
 }
@@ -995,7 +1001,10 @@ function PatientDesk({ session, onSession, page, onPage }) {
               <Avatar name={selected.fullName} photo={selected.avatarData} large />
               <div className="profile-copy">
                 <p className="kicker">{selected.specialization}</p>
-                <h2>{selected.title} {selected.fullName}</h2>
+                <div className="name-row">
+                  <h2>{selected.title} {selected.fullName}</h2>
+                  <HeartButton saved={selected.saved} inline onClick={() => toggleSave(selected)} />
+                </div>
                 <RatingLine rating={selected.rating} count={selected.reviewCount} />
                 <p className="lede">{selected.clinicName}, {selected.street}, {selected.city}</p>
               </div>
