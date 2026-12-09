@@ -4,7 +4,7 @@ using Przychodnia.Domain;
 
 namespace Przychodnia.Infrastructure.Persistence;
 
-public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQuery, INotificationLog
+public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQuery, INotificationLog, IProfileStore
 {
     private readonly ClinicDbContext _db;
 
@@ -27,7 +27,7 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
         var normalized = email.Trim().ToLowerInvariant();
         return _db.Users
             .Where(user => user.Email == normalized)
-            .Select(user => new LoginUser(user.Id, user.Email, user.PasswordHash, user.FullName, user.Role))
+            .Select(user => new LoginUser(user.Id, user.Email, user.PasswordHash, user.FullName, user.Role, user.AvatarData))
             .FirstOrDefaultAsync(cancellationToken);
     }
 
@@ -66,13 +66,14 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
                 doctor.City,
                 doctor.ClinicName,
                 doctor.Street,
-                doctor.Bio
+                doctor.Bio,
+                user.AvatarData
             }).ToListAsync(cancellationToken);
 
         var hours = await _db.WorkingHours.ToListAsync(cancellationToken);
         var now = DateTime.UtcNow;
         var nextFree = await _db.TimeSlots
-            .Where(slot => !slot.IsBooked && slot.StartsAt > now)
+            .Where(slot => !slot.IsBooked && slot.StartsAt > now && (slot.HeldUntil == null || slot.HeldUntil <= now))
             .GroupBy(slot => slot.DoctorId)
             .Select(group => new { DoctorId = group.Key, At = group.Min(slot => slot.StartsAt) })
             .ToListAsync(cancellationToken);
@@ -96,6 +97,7 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
                     row.ClinicName,
                     row.Street,
                     row.Bio,
+                    row.AvatarData,
                     nextMap.TryGetValue(row.Id, out var nextAt) ? nextAt : null);
             })
             .Where(item =>
@@ -110,7 +112,12 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
             .ToList();
     }
 
-    public async Task<IReadOnlyList<CalendarEntry>> CalendarAsync(Guid doctorId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<CalendarEntry>> CalendarAsync(
+        Guid doctorId,
+        DateTime fromUtc,
+        DateTime toUtc,
+        Guid? viewerPatientId,
+        CancellationToken cancellationToken)
     {
         var slots = await _db.TimeSlots
             .Where(slot => slot.DoctorId == doctorId && slot.StartsAt >= fromUtc && slot.StartsAt < toUtc)
@@ -121,14 +128,19 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
             .ToListAsync(cancellationToken);
         var names = await PatientNames(appointments.Select(appointment => appointment.PatientId), cancellationToken);
 
+        var now = DateTime.UtcNow;
         return slots.Select(slot =>
         {
             var appointment = appointments.FirstOrDefault(item => item.SlotId == slot.Id && item.Status != AppointmentStatus.Cancelled);
+            var held = slot.HasActiveHold(now);
             return new CalendarEntry(
                 slot.Id,
                 slot.StartsAt,
                 slot.EndsAt,
                 slot.IsBooked,
+                held,
+                held ? slot.HeldUntil : null,
+                held && viewerPatientId is Guid viewer && viewer == slot.HeldByPatientId,
                 appointment?.Id,
                 appointment?.Status,
                 appointment is null ? null : names.GetValueOrDefault(appointment.PatientId));
@@ -250,6 +262,124 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
             .Replace("ś", "s")
             .Replace("ź", "z")
             .Replace("ż", "z");
+    }
+
+    public async Task<OwnProfile?> GetAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var user = await _db.Users.FirstOrDefaultAsync(item => item.Id == userId, cancellationToken);
+        if (user is null)
+        {
+            return null;
+        }
+
+        var patient = await _db.Patients.FirstOrDefaultAsync(item => item.UserId == userId, cancellationToken);
+        var doctor = await _db.Doctors.FirstOrDefaultAsync(item => item.UserId == userId, cancellationToken);
+        IReadOnlyList<HoursEdit> hours = doctor is null
+            ? Array.Empty<HoursEdit>()
+            : await _db.WorkingHours
+                .Where(item => item.DoctorId == doctor.Id)
+                .OrderBy(item => item.Day)
+                .Select(item => new HoursEdit(item.Day.ToString(), item.Start.ToString("HH:mm"), item.End.ToString("HH:mm")))
+                .ToListAsync(cancellationToken);
+
+        return new OwnProfile(
+            user.Email,
+            user.FullName,
+            user.Role.ToString(),
+            user.AvatarData,
+            patient?.Phone,
+            doctor?.Title,
+            doctor?.Specialization,
+            doctor?.City,
+            doctor?.ClinicName,
+            doctor?.Street,
+            doctor?.Bio,
+            hours);
+    }
+
+    public async Task UpdateAsync(Guid userId, ProfileUpdate update, CancellationToken cancellationToken)
+    {
+        var user = await _db.Users.FirstOrDefaultAsync(item => item.Id == userId, cancellationToken)
+            ?? throw new NotFoundException("Nie ma takiego konta.");
+        user.Rename(update.FullName);
+        user.SetAvatar(update.AvatarData);
+
+        var patient = await _db.Patients.FirstOrDefaultAsync(item => item.UserId == userId, cancellationToken);
+        patient?.SetPhone(update.Phone);
+
+        var doctor = await _db.Doctors.FirstOrDefaultAsync(item => item.UserId == userId, cancellationToken);
+        doctor?.Update(
+            update.Title ?? "",
+            update.Specialization ?? "",
+            update.City ?? "",
+            update.ClinicName ?? "",
+            update.Street ?? "",
+            update.Bio ?? "");
+
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task UpdateHoursAsync(Guid userId, IReadOnlyList<HoursEdit> hours, CancellationToken cancellationToken)
+    {
+        var doctor = await _db.Doctors.FirstOrDefaultAsync(item => item.UserId == userId, cancellationToken)
+            ?? throw new ForbiddenException("Grafik zmienia tylko lekarz.");
+        var parsed = hours.Select(item => ParseHour(doctor.Id, item)).ToList();
+        if (parsed.Select(item => item.Day).Distinct().Count() != parsed.Count)
+        {
+            throw new DomainException("Każdy dzień może mieć jeden zakres godzin.");
+        }
+
+        var existingHours = await _db.WorkingHours.Where(item => item.DoctorId == doctor.Id).ToListAsync(cancellationToken);
+        _db.WorkingHours.RemoveRange(existingHours);
+        _db.WorkingHours.AddRange(parsed);
+
+        var now = DateTime.UtcNow;
+        var zone = ClinicTime.Zone;
+        var future = await _db.TimeSlots.Where(slot => slot.DoctorId == doctor.Id && slot.StartsAt > now).ToListAsync(cancellationToken);
+        foreach (var slot in future)
+        {
+            slot.ReleaseExpiredHold(now);
+            if (slot.IsBooked || slot.HasActiveHold(now))
+            {
+                continue;
+            }
+
+            if (!parsed.Any(hour => hour.Covers(slot.StartsAt, slot.EndsAt, zone)))
+            {
+                _db.TimeSlots.Remove(slot);
+            }
+        }
+
+        var taken = await _db.TimeSlots
+            .Where(slot => slot.DoctorId == doctor.Id)
+            .Select(slot => slot.StartsAt)
+            .ToListAsync(cancellationToken);
+        var keys = taken.Select(ClinicSeeder.MinuteKey).ToHashSet();
+        var today = TimeZoneInfo.ConvertTimeFromUtc(now, zone).Date;
+        foreach (var slot in ClinicSeeder.BuildSlots(doctor.Id, parsed, today, today.AddDays(366), zone))
+        {
+            if (keys.Add(ClinicSeeder.MinuteKey(slot.StartsAt)))
+            {
+                _db.TimeSlots.Add(slot);
+            }
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    private static WorkingHours ParseHour(Guid doctorId, HoursEdit edit)
+    {
+        if (!Enum.TryParse<DayOfWeek>(edit.Day, true, out var day))
+        {
+            throw new DomainException("Nieznany dzień tygodnia.");
+        }
+
+        if (!TimeOnly.TryParse(edit.Start, out var start) || !TimeOnly.TryParse(edit.End, out var end))
+        {
+            throw new DomainException("Podaj godziny w formacie HH:mm.");
+        }
+
+        return WorkingHours.Create(doctorId, day, start, end);
     }
 
     private sealed class BookingContext : IBookingContext

@@ -26,7 +26,7 @@ public sealed class BookAppointmentHandler
                 throw new ForbiddenException("To konto pacjenta nie jest w bazie. Wyloguj się i zaloguj ponownie.");
             }
 
-            var created = Appointment.Schedule(patientId, slot, _clock.UtcNow);
+            var created = Appointment.Schedule(patientId, slot, _clock.UtcNow, requireHold: true);
             await context.AddAppointmentAsync(created, cancellationToken);
             return created;
         }, cancellationToken);

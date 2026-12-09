@@ -19,6 +19,11 @@ public sealed class Appointment
 
     public static Appointment Schedule(Guid patientId, TimeSlot slot, DateTime nowUtc)
     {
+        return Schedule(patientId, slot, nowUtc, requireHold: false);
+    }
+
+    public static Appointment Schedule(Guid patientId, TimeSlot slot, DateTime nowUtc, bool requireHold)
+    {
         if (patientId == Guid.Empty)
         {
             throw new DomainException("Rezerwacja wymaga pacjenta.");
@@ -29,7 +34,19 @@ public sealed class Appointment
             throw new DomainException("Nie można rezerwować terminu, który już minął.");
         }
 
+        slot.ReleaseExpiredHold(nowUtc);
+        if (slot.HasActiveHold(nowUtc) && !slot.HasActiveHold(patientId, nowUtc))
+        {
+            throw new DomainException("Termin jest w trakcie płatności innego pacjenta.");
+        }
+
+        if (requireHold && !slot.IsBooked && !slot.HasActiveHold(patientId, nowUtc))
+        {
+            throw new DomainException("Czas na płatność minął albo termin nie został potwierdzony.");
+        }
+
         slot.MarkBooked();
+        slot.ClearHold();
 
         return new Appointment
         {

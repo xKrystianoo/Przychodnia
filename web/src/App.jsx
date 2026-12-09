@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 
 const STATUS = {
@@ -117,6 +117,7 @@ export default function App() {
           </div>
         </div>
         <div className="who">
+          <Avatar name={session.fullName} photo={session.avatarData} />
           <span>{session.fullName}</span>
           <button className="secondary" onClick={logout}>Wyloguj</button>
         </div>
@@ -126,12 +127,13 @@ export default function App() {
           <a href="#umow">Umów wizytę</a>
           <a href="#moje-wizyty">Moje wizyty</a>
           <a href="#kartoteka">Kartoteka</a>
+          <a href="#profil">Mój profil</a>
         </nav>
       )}
       <main className="layout">
         <section className="stack">
-          {session.role === "Patient" && <PatientDesk session={session} />}
-          {session.role === "Doctor" && <DoctorDesk session={session} />}
+          {session.role === "Patient" && <PatientDesk session={session} onSession={login} />}
+          {session.role === "Doctor" && <DoctorDesk session={session} onSession={login} />}
           {session.role === "Reception" && <ReceptionDesk session={session} />}
         </section>
         <Notifications token={session.token} />
@@ -235,7 +237,310 @@ function Notifications({ token }) {
   );
 }
 
-function PatientDesk({ session }) {
+function Avatar({ name, photo, large }) {
+  const className = large ? "avatar lg" : "avatar";
+  if (photo) return <img className={className} src={photo} alt="" />;
+  return <span className={className} style={{ background: avatarColor(name || "?") }}>{initials(name || "?")}</span>;
+}
+
+const WEEKDAYS = [
+  ["Monday", "Poniedziałek"],
+  ["Tuesday", "Wtorek"],
+  ["Wednesday", "Środa"],
+  ["Thursday", "Czwartek"],
+  ["Friday", "Piątek"],
+  ["Saturday", "Sobota"],
+  ["Sunday", "Niedziela"]
+];
+
+function weekKey(iso) {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+  const [year, month, day] = parts.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const weekday = date.getUTCDay();
+  date.setUTCDate(date.getUTCDate() + (weekday === 0 ? -6 : 1 - weekday));
+  return date.toISOString().slice(0, 10);
+}
+
+function weekLabel(key) {
+  const start = new Date(`${key}T12:00:00Z`);
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 6);
+  const format = new Intl.DateTimeFormat("pl-PL", { day: "numeric", month: "long", timeZone: "UTC" });
+  return `${format.format(start)} – ${format.format(end)}`;
+}
+
+function WeekSchedule({ slots, renderSlot }) {
+  const [shown, setShown] = useState(1);
+  const weeks = useMemo(() => {
+    const groups = new Map();
+    for (const slot of slots) {
+      const key = weekKey(slot.startsAt);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(slot);
+    }
+    return [...groups.entries()].sort((left, right) => left[0].localeCompare(right[0]));
+  }, [slots]);
+  const visible = weeks.slice(0, shown);
+  const more = weeks.length - visible.length;
+
+  return (
+    <div className="week-block">
+      {visible.map(([key, weekSlots], index) => (
+        <div className="week" key={key}>
+          <h3>{index === 0 ? "Najbliższy tydzień" : "Kolejny tydzień"} · {weekLabel(key)}</h3>
+          <div className="days">
+            {groupByDay(weekSlots, (slot) => slot.startsAt).map(([day, daySlots]) => (
+              <div className="day-col" key={day}>
+                <h3>{day}</h3>
+                {daySlots.map(renderSlot)}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+      {weeks.length === 0 && <p>Brak terminów w najbliższym roku.</p>}
+      {more > 0 && (
+        <button type="button" className="secondary" onClick={() => setShown((count) => count + 8)}>
+          Pokaż dalsze terminy
+        </button>
+      )}
+    </div>
+  );
+}
+
+function readPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    const url = URL.createObjectURL(file);
+    image.onload = () => {
+      const size = 160;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const context = canvas.getContext("2d");
+      const scale = Math.max(size / image.width, size / image.height);
+      const width = image.width * scale;
+      const height = image.height * scale;
+      context.drawImage(image, (size - width) / 2, (size - height) / 2, width, height);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL("image/jpeg", 0.82));
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Nie udało się odczytać zdjęcia."));
+    };
+    image.src = url;
+  });
+}
+
+function formatLeft(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+function ProfileEditor({ token, role, onSaved, onHoursSaved }) {
+  const [form, setForm] = useState(null);
+  const [hours, setHours] = useState([]);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api("/api/me", { token }).then((profile) => {
+      setForm(profile);
+      const byDay = Object.fromEntries((profile.hours || []).map((hour) => [hour.day, hour]));
+      setHours(WEEKDAYS.map(([day]) => ({
+        day,
+        enabled: Boolean(byDay[day]),
+        start: byDay[day]?.start || "08:00",
+        end: byDay[day]?.end || "16:00"
+      })));
+    }).catch((reason) => setError(reason.message));
+  }, [token]);
+
+  function setField(name, value) {
+    setForm((current) => ({ ...current, [name]: value }));
+  }
+
+  async function onPhoto(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      setField("avatarData", await readPhoto(file));
+    } catch (reason) {
+      setError(reason.message);
+    }
+  }
+
+  async function saveProfile(event) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    try {
+      await api("/api/me", { token, method: "PUT", body: form });
+      onSaved?.(form);
+      setMessage("Profil zapisany.");
+    } catch (reason) {
+      setError(reason.message);
+    }
+  }
+
+  async function saveHours() {
+    setError("");
+    setMessage("");
+    const body = hours.filter((hour) => hour.enabled).map((hour) => ({ day: hour.day, start: hour.start, end: hour.end }));
+    try {
+      await api("/api/me/hours", { token, method: "PUT", body });
+      onHoursSaved?.();
+      setMessage("Grafik zapisany. Wolne terminy na rok zostały ułożone od nowa.");
+    } catch (reason) {
+      setError(reason.message);
+    }
+  }
+
+  if (!form) return <p>{error || "Wczytuję profil…"}</p>;
+
+  return (
+    <div className="stack">
+      <form className="stack" onSubmit={saveProfile}>
+        <div className="profile-head">
+          <Avatar name={form.fullName} photo={form.avatarData} large />
+          <label className="photo-btn">
+            Zmień zdjęcie
+            <input type="file" accept="image/*" onChange={onPhoto} />
+          </label>
+        </div>
+        <label>Imię i nazwisko<input value={form.fullName || ""} onChange={(event) => setField("fullName", event.target.value)} /></label>
+        {role === "Patient" && <label>Telefon<input value={form.phone || ""} onChange={(event) => setField("phone", event.target.value)} /></label>}
+        {role === "Doctor" && (
+          <>
+            <label>Tytuł<input value={form.title || ""} onChange={(event) => setField("title", event.target.value)} /></label>
+            <label>Specjalizacja<input value={form.specialization || ""} onChange={(event) => setField("specialization", event.target.value)} /></label>
+            <label>Miasto<input value={form.city || ""} onChange={(event) => setField("city", event.target.value)} /></label>
+            <label>Przychodnia<input value={form.clinicName || ""} onChange={(event) => setField("clinicName", event.target.value)} /></label>
+            <label>Ulica<input value={form.street || ""} onChange={(event) => setField("street", event.target.value)} /></label>
+            <label>O mnie<textarea value={form.bio || ""} onChange={(event) => setField("bio", event.target.value)} /></label>
+          </>
+        )}
+        {message && <p className="ok">{message}</p>}
+        {error && <p className="error">{error}</p>}
+        <button className="primary" type="submit">Zapisz profil</button>
+      </form>
+      {role === "Doctor" && (
+        <div className="stack">
+          <h3>Grafik przyjęć</h3>
+          <p className="hint">Zaznacz dni i godziny. Wolne terminy na najbliższy rok ułożą się co 30 minut. Umówione wizyty zostają.</p>
+          <div className="hours-grid">
+            {hours.map((hour, index) => (
+              <div className="hours-row" key={hour.day}>
+                <label className="check">
+                  <input type="checkbox" checked={hour.enabled} onChange={(event) => {
+                    const next = [...hours];
+                    next[index] = { ...hour, enabled: event.target.checked };
+                    setHours(next);
+                  }} />
+                  {WEEKDAYS.find(([day]) => day === hour.day)?.[1]}
+                </label>
+                <input type="time" value={hour.start} disabled={!hour.enabled} onChange={(event) => {
+                  const next = [...hours];
+                  next[index] = { ...hour, start: event.target.value };
+                  setHours(next);
+                }} />
+                <input type="time" value={hour.end} disabled={!hour.enabled} onChange={(event) => {
+                  const next = [...hours];
+                  next[index] = { ...hour, end: event.target.value };
+                  setHours(next);
+                }} />
+              </div>
+            ))}
+          </div>
+          <button className="secondary" type="button" onClick={saveHours}>Zapisz grafik</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PaymentScreen({ payment, token, onPaid, onLeave }) {
+  const [left, setLeft] = useState(() => new Date(payment.heldUntil).getTime() - Date.now());
+  const [card, setCard] = useState("");
+  const [expiry, setExpiry] = useState("");
+  const [cvc, setCvc] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const leaveRef = useRef(onLeave);
+  leaveRef.current = onLeave;
+
+  useEffect(() => {
+    document.getElementById("platnosc")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, []);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const remaining = new Date(payment.heldUntil).getTime() - Date.now();
+      setLeft(remaining);
+      if (remaining <= 0) {
+        clearInterval(timer);
+        api("/api/appointments/release", { token, method: "POST", body: { slotId: payment.slotId } })
+          .catch(() => {})
+          .finally(() => leaveRef.current("Minęło 10 minut. Termin wrócił do grafiku."));
+      }
+    }, 250);
+    return () => clearInterval(timer);
+  }, [payment.heldUntil, payment.slotId, token]);
+
+  async function pay(event) {
+    event.preventDefault();
+    if (!card.trim() || !expiry.trim() || !cvc.trim()) {
+      setError("Uzupełnij dane karty. To płatność demonstracyjna.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/appointments", { token, method: "POST", body: { slotId: payment.slotId } });
+      onPaid();
+    } catch (reason) {
+      setBusy(false);
+      setError(reason.message);
+    }
+  }
+
+  async function cancel() {
+    setBusy(true);
+    try {
+      await api("/api/appointments/release", { token, method: "POST", body: { slotId: payment.slotId } });
+    } catch {
+      // Po 10 minutach termin i tak wraca do grafiku.
+    }
+    onLeave("");
+  }
+
+  return (
+    <section className="panel stack" id="platnosc">
+      <h2>Płatność</h2>
+      <p className="lede">{payment.doctorName}</p>
+      <p>{when(payment.startsAt)}</p>
+      <p className="countdown" aria-live="polite">{formatLeft(left)}</p>
+      <p className="hint">Termin jest przytrzymany przez 10 minut. Bez płatności wraca do grafiku.</p>
+      <p className="hint">Płatność demonstracyjna. Żadna karta nie zostanie obciążona. Kwota: 150,00 zł.</p>
+      <form className="stack" onSubmit={pay}>
+        <label>Numer karty<input value={card} onChange={(event) => setCard(event.target.value)} placeholder="4242 4242 4242 4242" /></label>
+        <div className="row">
+          <label>Ważność<input value={expiry} onChange={(event) => setExpiry(event.target.value)} placeholder="12/28" /></label>
+          <label>CVC<input value={cvc} onChange={(event) => setCvc(event.target.value)} placeholder="123" /></label>
+        </div>
+        {error && <p className="error">{error}</p>}
+        <div className="row">
+          <button className="primary" type="submit" disabled={busy || left <= 0}>Zapłać 150 zł</button>
+          <button className="secondary" type="button" onClick={cancel} disabled={busy}>Anuluj płatność</button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+function PatientDesk({ session, onSession }) {
   const [doctors, setDoctors] = useState([]);
   const [selectedId, setSelectedId] = useState("");
   const [slots, setSlots] = useState([]);
@@ -246,6 +551,8 @@ function PatientDesk({ session }) {
   const [city, setCity] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [confirm, setConfirm] = useState(null);
+  const [payment, setPayment] = useState(null);
 
   async function reload(keepId = selectedId) {
     const [doctorRows, visitRows, recordRows] = await Promise.all([
@@ -268,6 +575,25 @@ function PatientDesk({ session }) {
     setError("");
     setMessage("");
     setSlots(await api(`/api/doctors/${id}/slots`, { token: session.token }));
+  }
+
+  async function startHold() {
+    const slot = confirm;
+    setConfirm(null);
+    setError("");
+    setMessage("");
+    try {
+      const hold = await api("/api/appointments/hold", { token: session.token, method: "POST", body: { slotId: slot.slotId } });
+      setPayment({
+        slotId: slot.slotId,
+        startsAt: hold.startsAt,
+        heldUntil: hold.heldUntil,
+        doctorName: selected ? `${selected.title} ${selected.fullName}` : "Wizyta"
+      });
+      await reload(selectedId);
+    } catch (reason) {
+      setError(reason.message);
+    }
   }
 
   async function book(slotId) {
@@ -312,7 +638,24 @@ function PatientDesk({ session }) {
 
   return (
     <>
-      <section className="panel stack" id="umow">
+      {payment && (
+        <PaymentScreen
+          payment={payment}
+          token={session.token}
+          onPaid={async () => {
+            setPayment(null);
+            setMessage("Wizyta zapisana. Powiadomienie dojdzie osobno, z kolejki.");
+            await reload(selectedId);
+            document.getElementById("moje-wizyty")?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }}
+          onLeave={(text) => {
+            setPayment(null);
+            if (text) setMessage(text);
+            reload(selectedId);
+          }}
+        />
+      )}
+      {!payment && <section className="panel stack" id="umow">
         {!selected && (
           <div className="hero">
             <h2>Umów wizytę</h2>
@@ -340,7 +683,7 @@ function PatientDesk({ session }) {
             <div className="cards">
               {visible.map((doctor) => (
                 <button type="button" className="doctor-card" key={doctor.id} onClick={() => openDoctor(doctor.id)}>
-                  <span className="avatar" style={{ background: avatarColor(doctor.fullName) }}>{initials(doctor.fullName)}</span>
+                  <Avatar name={doctor.fullName} photo={doctor.avatarData} />
                   <span>
                     <strong>{doctor.title} {doctor.fullName}</strong>
                     <span className="spec">{doctor.specialization}</span>
@@ -358,7 +701,7 @@ function PatientDesk({ session }) {
           <div className="stack">
             <button type="button" className="secondary back" onClick={() => { setSelectedId(""); setSlots([]); }}>Wróć do listy</button>
             <div className="profile-head">
-              <span className="avatar lg" style={{ background: avatarColor(selected.fullName) }}>{initials(selected.fullName)}</span>
+              <Avatar name={selected.fullName} photo={selected.avatarData} large />
               <div className="profile-copy">
                 <p className="kicker">{selected.specialization}</p>
                 <h2>{selected.title} {selected.fullName}</h2>
@@ -373,30 +716,53 @@ function PatientDesk({ session }) {
             </div>
             {message && <p className="ok">{message}</p>}
             {error && <p className="error">{error}</p>}
-            <div className="days">
-              {groupByDay(slots, (slot) => slot.startsAt).map(([day, daySlots]) => (
-                <div className="day-col" key={day}>
-                  <h3>{day}</h3>
-                  {daySlots.map((slot) => slot.isBooked ? (
-                    <button type="button" className="time-btn busy" key={slot.slotId} onClick={() => book(slot.slotId)}>
-                      {timeOnly(slot.startsAt)}
-                      <span>Zajęty — pokaż odmowę</span>
-                    </button>
-                  ) : (
-                    <button type="button" className="time-btn free" key={slot.slotId} onClick={() => book(slot.slotId)}>
-                      {timeOnly(slot.startsAt)}
-                      <small>Rezerwuj</small>
-                    </button>
-                  ))}
-                </div>
-              ))}
-            </div>
-            {slots.length === 0 && <p>Brak terminów w najbliższych dniach.</p>}
+            <WeekSchedule
+              slots={slots}
+              renderSlot={(slot) => slot.isBooked ? (
+                <button type="button" className="time-btn busy" key={slot.slotId} onClick={() => book(slot.slotId)}>
+                  {timeOnly(slot.startsAt)}
+                  <span>Zajęty — pokaż odmowę</span>
+                </button>
+              ) : slot.isHeld && slot.heldByMe ? (
+                <button type="button" className="time-btn hold" key={slot.slotId} onClick={() => setPayment({
+                  slotId: slot.slotId,
+                  startsAt: slot.startsAt,
+                  heldUntil: slot.heldUntil,
+                  doctorName: `${selected.title} ${selected.fullName}`
+                })}>
+                  {timeOnly(slot.startsAt)}
+                  <small>Dokończ płatność</small>
+                </button>
+              ) : slot.isHeld ? (
+                <button type="button" className="time-btn hold" key={slot.slotId} onClick={() => setError("Termin jest w trakcie płatności innego pacjenta.")}>
+                  {timeOnly(slot.startsAt)}
+                  <small>Płatność w toku</small>
+                </button>
+              ) : (
+                <button type="button" className="time-btn free" key={slot.slotId} onClick={() => { setError(""); setConfirm(slot); }}>
+                  {timeOnly(slot.startsAt)}
+                  <small>Rezerwuj</small>
+                </button>
+              )}
+            />
           </div>
         )}
         {!selected && message && <p className="ok">{message}</p>}
         {!selected && error && <p className="error">{error}</p>}
-      </section>
+      </section>}
+      {confirm && (
+        <div className="modal-back" role="dialog" aria-modal="true">
+          <div className="modal">
+            <h2>Potwierdzenie</h2>
+            <p>Czy na pewno chcesz zarezerwować ten dzień i tę godzinę?</p>
+            <strong>{when(confirm.startsAt)}</strong>
+            <div className="row">
+              <button type="button" className="primary" onClick={startHold}>Tak</button>
+              <button type="button" className="secondary" onClick={() => setConfirm(null)}>Nie</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <section className="panel stack" id="moje-wizyty">
         <h2>Moje wizyty</h2>
@@ -408,6 +774,16 @@ function PatientDesk({ session }) {
         {earlier.map((visit) => (
           <VisitCard key={visit.id} visit={visit} />
         ))}
+      </section>
+
+      <section className="panel stack" id="profil">
+        <h2>Mój profil</h2>
+        <p className="lede">Tu zmienisz swoje dane i zdjęcie. Widzą je tylko zalogowani w tej przychodni.</p>
+        <ProfileEditor
+          token={session.token}
+          role="Patient"
+          onSaved={(form) => onSession({ ...session, fullName: form.fullName, avatarData: form.avatarData || null })}
+        />
       </section>
 
       <section className="panel stack" id="kartoteka">
@@ -441,7 +817,7 @@ function VisitCard({ visit, onCancel }) {
   );
 }
 
-function DoctorDesk({ session }) {
+function DoctorDesk({ session, onSession }) {
   const [visits, setVisits] = useState([]);
   const [slots, setSlots] = useState([]);
   const [profile, setProfile] = useState(null);
@@ -488,36 +864,48 @@ function DoctorDesk({ session }) {
   }
 
   const visitById = new Map(visits.map((visit) => [visit.id, visit]));
-  const shown = new Set();
+  const scheduled = visits.filter((visit) => visit.status === "Scheduled");
+  const earlier = visits.filter((visit) => visit.status !== "Scheduled");
 
   return (
-    <section className="panel stack">
-      <h2>Kalendarz wizyt</h2>
-      <p className="lede">
-        {profile ? `${profile.title} ${profile.fullName}, ${profile.specialization}, ${profile.hoursLabel}. ` : ""}
-        Widzisz wyłącznie własne wizyty.
-      </p>
-      {message && <p className="ok">{message}</p>}
-      {error && <p className="error">{error}</p>}
-      {groupByDay(slots, (slot) => slot.startsAt).map(([day, daySlots]) => (
-        <div className="day-block" key={day}>
-          <h3>{day}</h3>
-          {daySlots.map((slot) => {
+    <>
+      <section className="panel stack">
+        <h2>Profil lekarza</h2>
+        <p className="lede">Zdjęcie, opis i godziny przyjęć. Grafik układa wolne terminy na rok do przodu.</p>
+        <ProfileEditor
+          token={session.token}
+          role="Doctor"
+          onSaved={(form) => {
+            onSession({ ...session, fullName: form.fullName, avatarData: form.avatarData || null });
+            reload();
+          }}
+          onHoursSaved={reload}
+        />
+      </section>
+      <section className="panel stack">
+        <h2>Kalendarz wizyt</h2>
+        <p className="lede">
+          {profile ? `${profile.title} ${profile.fullName}, ${profile.specialization}, ${profile.hoursLabel}. ` : ""}
+          Najbliższy tydzień jest od razu. Dalsze terminy, aż do roku, otwierasz w tym samym bloku. Widzisz wyłącznie własne wizyty.
+        </p>
+        {message && <p className="ok">{message}</p>}
+        {error && <p className="error">{error}</p>}
+        <WeekSchedule
+          slots={slots}
+          renderSlot={(slot) => {
             const visit = slot.appointmentId ? visitById.get(slot.appointmentId) : null;
-            if (!visit) {
-              return <span className="free-chip" key={slot.slotId}>{timeOnly(slot.startsAt)} wolny</span>;
-            }
-            shown.add(visit.id);
-            return <VisitEditor key={visit.id} visit={visit} onComplete={complete} onAct={act} />;
-          })}
-        </div>
-      ))}
-      {visits.filter((visit) => !shown.has(visit.id)).length > 0 && <h3>Wcześniejsze i spoza grafiku</h3>}
-      {visits.filter((visit) => !shown.has(visit.id)).map((visit) => (
-        <VisitEditor key={visit.id} visit={visit} onComplete={complete} onAct={act} />
-      ))}
-      {visits.length === 0 && slots.every((slot) => !slot.isBooked) && <p>Brak umówionych wizyt. Wolne terminy są w grafiku powyżej.</p>}
-    </section>
+            if (visit) return <span className="free-chip" key={slot.slotId}>{timeOnly(slot.startsAt)} {visit.patientName}</span>;
+            if (slot.isHeld) return <span className="free-chip hold-chip" key={slot.slotId}>{timeOnly(slot.startsAt)} płatność</span>;
+            return <span className="free-chip" key={slot.slotId}>{timeOnly(slot.startsAt)} wolny</span>;
+          }}
+        />
+        <h3>Wizyty do obsłużenia</h3>
+        {scheduled.map((visit) => <VisitEditor key={visit.id} visit={visit} onComplete={complete} onAct={act} />)}
+        {scheduled.length === 0 && <p>Brak umówionych wizyt. Wolne terminy są w grafiku powyżej.</p>}
+        {earlier.length > 0 && <h3>Wcześniejsze</h3>}
+        {earlier.map((visit) => <VisitEditor key={visit.id} visit={visit} onComplete={complete} onAct={act} />)}
+      </section>
+    </>
   );
 }
 

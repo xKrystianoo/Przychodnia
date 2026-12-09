@@ -46,7 +46,8 @@ public static class ClinicSeeder
         {
             var seed = Seeds[index];
             var hours = WeekdayHours(doctors[index].Id, seed.From, seed.To);
-            var slots = BuildSlots(doctors[index].Id, hours, seed.From, seed.To, zone);
+            var today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone).Date;
+            var slots = BuildSlots(doctors[index].Id, hours, today, today.AddDays(10), zone);
             db.WorkingHours.AddRange(hours);
             db.TimeSlots.AddRange(slots);
             if (index == 0)
@@ -75,38 +76,79 @@ public static class ClinicSeeder
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    private static List<WorkingHours> WeekdayHours(Guid doctorId, TimeOnly start, TimeOnly end)
+    public static async Task EnsureHorizonAsync(ClinicDbContext db, CancellationToken cancellationToken = default)
     {
-        var days = new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday };
-        return days.Select(day => WorkingHours.Create(doctorId, day, start, end)).ToList();
-    }
-
-    private static List<TimeSlot> BuildSlots(Guid doctorId, IReadOnlyList<WorkingHours> hours, TimeOnly from, TimeOnly to, TimeZoneInfo zone)
-    {
+        var zone = ClinicTime.Zone;
         var today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone).Date;
-        var slots = new List<TimeSlot>();
-        for (var offset = 0; offset < 10; offset++)
+        var until = today.AddDays(366);
+        var doctorIds = await db.Doctors.Select(doctor => doctor.Id).ToListAsync(cancellationToken);
+        var hours = await db.WorkingHours.ToListAsync(cancellationToken);
+        var added = false;
+        foreach (var doctorId in doctorIds)
         {
-            var date = today.AddDays(offset);
-            if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+            var own = hours.Where(hour => hour.DoctorId == doctorId).ToList();
+            if (own.Count == 0)
             {
                 continue;
             }
 
-            for (var cursor = from; cursor.AddMinutes(30) <= to; cursor = cursor.AddMinutes(30))
+            var existing = await db.TimeSlots
+                .Where(slot => slot.DoctorId == doctorId && slot.StartsAt >= DateTime.UtcNow.AddDays(-2))
+                .Select(slot => slot.StartsAt)
+                .ToListAsync(cancellationToken);
+            var taken = existing.Select(MinuteKey).ToHashSet();
+            foreach (var slot in BuildSlots(doctorId, own, today, until, zone))
             {
-                var localStart = DateTime.SpecifyKind(date.Add(cursor.ToTimeSpan()), DateTimeKind.Unspecified);
-                var localEnd = localStart.AddMinutes(30);
-                slots.Add(TimeSlot.Open(
-                    doctorId,
-                    TimeZoneInfo.ConvertTimeToUtc(localStart, zone),
-                    TimeZoneInfo.ConvertTimeToUtc(localEnd, zone),
-                    hours,
-                    zone));
+                if (!taken.Add(MinuteKey(slot.StartsAt)))
+                {
+                    continue;
+                }
+
+                db.TimeSlots.Add(slot);
+                added = true;
+            }
+        }
+
+        if (added)
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    public static string MinuteKey(DateTime value)
+    {
+        var utc = value.Kind == DateTimeKind.Utc ? value : DateTime.SpecifyKind(value, DateTimeKind.Utc);
+        return utc.ToString("yyyy-MM-dd HH:mm");
+    }
+
+    public static List<TimeSlot> BuildSlots(Guid doctorId, IReadOnlyList<WorkingHours> hours, DateTime fromDate, DateTime untilDate, TimeZoneInfo zone)
+    {
+        var slots = new List<TimeSlot>();
+        for (var date = fromDate.Date; date < untilDate.Date; date = date.AddDays(1))
+        {
+            foreach (var hour in hours.Where(item => item.DoctorId == doctorId && item.Day == date.DayOfWeek))
+            {
+                for (var cursor = hour.Start; cursor.AddMinutes(30) <= hour.End; cursor = cursor.AddMinutes(30))
+                {
+                    var localStart = DateTime.SpecifyKind(date.Add(cursor.ToTimeSpan()), DateTimeKind.Unspecified);
+                    var localEnd = localStart.AddMinutes(30);
+                    slots.Add(TimeSlot.Open(
+                        doctorId,
+                        TimeZoneInfo.ConvertTimeToUtc(localStart, zone),
+                        TimeZoneInfo.ConvertTimeToUtc(localEnd, zone),
+                        hours,
+                        zone));
+                }
             }
         }
 
         return slots;
+    }
+
+    private static List<WorkingHours> WeekdayHours(Guid doctorId, TimeOnly start, TimeOnly end)
+    {
+        var days = new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday };
+        return days.Select(day => WorkingHours.Create(doctorId, day, start, end)).ToList();
     }
 
     private static TimeSlot PastMorningSlot(Guid doctorId, IReadOnlyList<WorkingHours> hours, TimeZoneInfo zone)

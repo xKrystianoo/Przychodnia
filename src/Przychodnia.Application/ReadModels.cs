@@ -4,7 +4,7 @@ namespace Przychodnia.Application;
 
 public sealed record VisitNotice(Guid AppointmentId, string Kind, string Summary);
 
-public sealed record LoginUser(Guid Id, string Email, string PasswordHash, string FullName, UserRole Role);
+public sealed record LoginUser(Guid Id, string Email, string PasswordHash, string FullName, UserRole Role, string? AvatarData);
 
 public sealed record DoctorListItem(
     Guid Id,
@@ -16,6 +16,7 @@ public sealed record DoctorListItem(
     string ClinicName,
     string Street,
     string Bio,
+    string? AvatarData,
     DateTime? NextFreeAt);
 
 public sealed record CalendarEntry(
@@ -23,6 +24,9 @@ public sealed record CalendarEntry(
     DateTime StartsAt,
     DateTime EndsAt,
     bool IsBooked,
+    bool IsHeld,
+    DateTime? HeldUntil,
+    bool HeldByMe,
     Guid? AppointmentId,
     AppointmentStatus? Status,
     string? PatientName);
@@ -49,3 +53,32 @@ public sealed record RecordItem(
     string Recommendations);
 
 public sealed record StoredNotice(DateTime ReceivedAt, string Kind, string Summary);
+
+public sealed record HoursEdit(string Day, string Start, string End);
+
+public sealed record OwnProfile(
+    string Email,
+    string FullName,
+    string Role,
+    string? AvatarData,
+    string? Phone,
+    string? Title,
+    string? Specialization,
+    string? City,
+    string? ClinicName,
+    string? Street,
+    string? Bio,
+    IReadOnlyList<HoursEdit> Hours);
+
+public sealed record ProfileUpdate(
+    string FullName,
+    string? Phone,
+    string? AvatarData,
+    string? Title,
+    string? Specialization,
+    string? City,
+    string? ClinicName,
+    string? Street,
+    string? Bio);
+
+public sealed record HoldResult(DateTime HeldUntil, DateTime StartsAt, DateTime EndsAt);

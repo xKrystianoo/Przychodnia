@@ -27,6 +27,7 @@ public sealed class ClinicDbContext : DbContext
             entity.HasIndex(user => user.Email).IsUnique();
             entity.Property(user => user.FullName).HasMaxLength(200).IsRequired();
             entity.Property(user => user.PasswordHash).HasMaxLength(500).IsRequired();
+            entity.Property(user => user.AvatarData).HasColumnType("text");
             entity.Property(user => user.Role).HasConversion<string>().HasMaxLength(20);
         });
 
@@ -34,6 +35,7 @@ public sealed class ClinicDbContext : DbContext
         {
             entity.ToTable("patients");
             entity.HasKey(patient => patient.Id);
+            entity.Property(patient => patient.Phone).HasMaxLength(40).IsRequired();
             entity.HasIndex(patient => patient.UserId).IsUnique();
             entity.HasOne<UserAccount>().WithMany().HasForeignKey(patient => patient.UserId);
         });

@@ -234,6 +234,43 @@ button:disabled { opacity: 0.55; cursor: default; }
   font-weight: 700;
 }
 .avatar.lg { width: 4.2rem; height: 4.2rem; font-size: 1.2rem; }
+img.avatar { object-fit: cover; display: block; }
+
+.photo-btn { color: var(--teal-dark); font-weight: 700; cursor: pointer; }
+.photo-btn input { display: none; }
+.check { display: flex; align-items: center; gap: 0.45rem; font-weight: 650; }
+.check input { width: auto; }
+.hours-grid { display: grid; gap: 0.4rem; }
+.hours-row { display: grid; grid-template-columns: minmax(9rem, 1.3fr) 1fr 1fr; gap: 0.4rem; align-items: center; }
+
+.week-block, .week { display: grid; gap: 0.7rem; }
+.modal-back {
+  position: fixed;
+  inset: 0;
+  background: rgba(27, 36, 48, 0.46);
+  display: grid;
+  place-items: center;
+  z-index: 30;
+  padding: 1rem;
+}
+.modal {
+  width: min(440px, 100%);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 1.1rem;
+  padding: 1.2rem;
+  display: grid;
+  gap: 0.75rem;
+  box-shadow: var(--shadow);
+}
+.countdown {
+  font-family: Newsreader, Georgia, serif;
+  font-size: 2.6rem;
+  letter-spacing: -0.03em;
+  color: var(--teal-dark);
+}
+.time-btn.hold { background: var(--amber-soft); color: var(--amber); font-weight: 700; }
+.hold-chip { background: var(--amber-soft); color: var(--amber); }
 
 .profile-head { display: flex; gap: 0.9rem; align-items: center; }
 .profile-copy { display: grid; gap: 0.2rem; }

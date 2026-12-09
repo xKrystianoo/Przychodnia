@@ -10,6 +10,7 @@ public sealed class UserAccount
     public string Email { get; private set; } = "";
     public string PasswordHash { get; private set; } = "";
     public string FullName { get; private set; } = "";
+    public string? AvatarData { get; private set; }
     public UserRole Role { get; private set; }
 
     public static UserAccount Create(string email, string passwordHash, string fullName, UserRole role)
@@ -23,6 +24,33 @@ public sealed class UserAccount
             Role = role
         };
     }
+
+    public void Rename(string fullName)
+    {
+        if (string.IsNullOrWhiteSpace(fullName))
+        {
+            throw new DomainException("Imię i nazwisko są wymagane.");
+        }
+
+        FullName = fullName.Trim();
+    }
+
+    public void SetAvatar(string? dataUrl)
+    {
+        if (string.IsNullOrWhiteSpace(dataUrl))
+        {
+            AvatarData = null;
+            return;
+        }
+
+        var value = dataUrl.Trim();
+        if (!value.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase) || value.Length > 250_000)
+        {
+            throw new DomainException("Zdjęcie jest za duże albo w złym formacie. Wybierz mniejszy plik.");
+        }
+
+        AvatarData = value;
+    }
 }
 
 public sealed class Patient
@@ -33,10 +61,22 @@ public sealed class Patient
 
     public Guid Id { get; private set; }
     public Guid UserId { get; private set; }
+    public string Phone { get; private set; } = "";
 
     public static Patient Create(Guid userId)
     {
-        return new Patient { Id = Guid.NewGuid(), UserId = userId };
+        return new Patient { Id = Guid.NewGuid(), UserId = userId, Phone = "" };
+    }
+
+    public void SetPhone(string? phone)
+    {
+        var value = (phone ?? "").Trim();
+        if (value.Length > 40)
+        {
+            throw new DomainException("Telefon jest za długi.");
+        }
+
+        Phone = value;
     }
 }
 
@@ -85,5 +125,25 @@ public sealed class Doctor
             Street = (street ?? "").Trim(),
             Bio = (bio ?? "").Trim()
         };
+    }
+
+    public void Update(string title, string specialization, string city, string clinicName, string street, string bio)
+    {
+        if (string.IsNullOrWhiteSpace(specialization))
+        {
+            throw new DomainException("Lekarz musi mieć specjalizację.");
+        }
+
+        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(city) || string.IsNullOrWhiteSpace(clinicName))
+        {
+            throw new DomainException("Profil lekarza wymaga tytułu, miasta i przychodni.");
+        }
+
+        Title = title.Trim();
+        Specialization = specialization.Trim();
+        City = city.Trim();
+        ClinicName = clinicName.Trim();
+        Street = (street ?? "").Trim();
+        Bio = (bio ?? "").Trim();
     }
 }

@@ -123,6 +123,66 @@ public class AppointmentRulesTests
         Assert.Throws<DomainException>(() => appointment.MarkNoShow());
     }
 
+    [Fact]
+    public void Hold_trwa_10_minut_i_potem_wygasa()
+    {
+        var owner = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var slot = FutureSlot();
+        var until = Now.Add(TimeSlot.PaymentWindow);
+
+        slot.Hold(owner, until, Now);
+
+        var blocked = Assert.Throws<DomainException>(() => Appointment.Schedule(other, slot, Now.AddMinutes(9)));
+        Assert.Equal("Termin jest w trakcie płatności innego pacjenta.", blocked.Message);
+        Assert.False(slot.IsBooked);
+
+        slot.ReleaseExpiredHold(until);
+        var taken = Appointment.Schedule(other, slot, until);
+
+        Assert.Equal(other, taken.PatientId);
+        Assert.True(slot.IsBooked);
+        Assert.Null(slot.HeldByPatientId);
+        Assert.Null(slot.HeldUntil);
+    }
+
+    [Fact]
+    public void Drugi_pacjent_nie_przejmuje_aktywnego_holdu()
+    {
+        var slot = FutureSlot();
+        var until = Now.Add(TimeSlot.PaymentWindow);
+        slot.Hold(Guid.NewGuid(), until, Now);
+
+        var error = Assert.Throws<DomainException>(() => slot.Hold(Guid.NewGuid(), until, Now.AddMinutes(1)));
+
+        Assert.Equal("Termin jest w trakcie płatności innego pacjenta.", error.Message);
+    }
+
+    [Fact]
+    public void Wlasciciel_holdu_oplaca_i_zwalnia_blokade()
+    {
+        var owner = Guid.NewGuid();
+        var slot = FutureSlot();
+        slot.Hold(owner, Now.Add(TimeSlot.PaymentWindow), Now);
+
+        var appointment = Appointment.Schedule(owner, slot, Now.AddMinutes(3), requireHold: true);
+
+        Assert.Equal(AppointmentStatus.Scheduled, appointment.Status);
+        Assert.True(slot.IsBooked);
+        Assert.Null(slot.HeldByPatientId);
+    }
+
+    [Fact]
+    public void Platnosc_bez_holdu_nie_rezerwuje_terminu()
+    {
+        var slot = FutureSlot();
+
+        var error = Assert.Throws<DomainException>(() => Appointment.Schedule(Guid.NewGuid(), slot, Now, requireHold: true));
+
+        Assert.Equal("Czas na płatność minął albo termin nie został potwierdzony.", error.Message);
+        Assert.False(slot.IsBooked);
+    }
+
     private static Appointment ScheduledVisit()
     {
         return Appointment.Schedule(Guid.NewGuid(), FutureSlot(), Now);

@@ -36,7 +36,7 @@ public interface IUserDirectory
 public interface IClinicQuery
 {
     Task<IReadOnlyList<DoctorListItem>> DoctorsAsync(string? search, string? specialization, string? city, CancellationToken cancellationToken);
-    Task<IReadOnlyList<CalendarEntry>> CalendarAsync(Guid doctorId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken);
+    Task<IReadOnlyList<CalendarEntry>> CalendarAsync(Guid doctorId, DateTime fromUtc, DateTime toUtc, Guid? viewerPatientId, CancellationToken cancellationToken);
     Task<IReadOnlyList<AppointmentDetails>> ForPatientAsync(Guid patientId, CancellationToken cancellationToken);
     Task<IReadOnlyList<AppointmentDetails>> ForDoctorAsync(Guid doctorId, CancellationToken cancellationToken);
     Task<IReadOnlyList<AppointmentDetails>> AllAsync(CancellationToken cancellationToken);
@@ -51,4 +51,11 @@ public interface INotificationPublisher
 public interface INotificationLog
 {
     Task<IReadOnlyList<StoredNotice>> LatestAsync(int take, CancellationToken cancellationToken);
+}
+
+public interface IProfileStore
+{
+    Task<OwnProfile?> GetAsync(Guid userId, CancellationToken cancellationToken);
+    Task UpdateAsync(Guid userId, ProfileUpdate update, CancellationToken cancellationToken);
+    Task UpdateHoursAsync(Guid userId, IReadOnlyList<HoursEdit> hours, CancellationToken cancellationToken);
 }

@@ -173,5 +173,12 @@ static async Task PrepareDatabase(WebApplication app)
     }
 
     await db.Database.EnsureCreatedAsync();
+    await db.Database.ExecuteSqlRawAsync("""
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS "AvatarData" text;
+        ALTER TABLE patients ADD COLUMN IF NOT EXISTS "Phone" character varying(40) NOT NULL DEFAULT '';
+        ALTER TABLE time_slots ADD COLUMN IF NOT EXISTS "HeldByPatientId" uuid;
+        ALTER TABLE time_slots ADD COLUMN IF NOT EXISTS "HeldUntil" timestamp with time zone;
+        """);
     await ClinicSeeder.SeedAsync(db, scope.ServiceProvider.GetRequiredService<IPasswordHasher>());
+    await ClinicSeeder.EnsureHorizonAsync(db);
 }

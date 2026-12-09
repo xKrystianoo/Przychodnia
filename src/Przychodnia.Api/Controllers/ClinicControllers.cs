@@ -40,7 +40,8 @@ public sealed class AuthController : ControllerBase
             fullName = user.FullName,
             role = user.Role.ToString(),
             patientId,
-            doctorId
+            doctorId,
+            avatarData = user.AvatarData
         });
     }
 
@@ -108,7 +109,8 @@ public sealed class DoctorsController : ControllerBase
     public async Task<IReadOnlyList<CalendarEntry>> Slots(Guid id, CancellationToken cancellationToken)
     {
         var from = DateTime.UtcNow;
-        var entries = await _query.CalendarAsync(id, from, from.AddDays(10), cancellationToken);
+        Guid? viewer = Guid.TryParse(User.FindFirst("patient_id")?.Value, out var patientId) ? patientId : null;
+        var entries = await _query.CalendarAsync(id, from, from.AddDays(370), viewer, cancellationToken);
         if (User.FindFirst("role")?.Value != "Patient")
         {
             return entries;
@@ -125,6 +127,8 @@ public sealed class AppointmentsController : ControllerBase
 {
     private readonly IClinicQuery _query;
     private readonly BookAppointmentHandler _book;
+    private readonly HoldSlotHandler _hold;
+    private readonly ReleaseHoldHandler _release;
     private readonly CancelAppointmentHandler _cancel;
     private readonly CompleteAppointmentHandler _complete;
     private readonly NoShowAppointmentHandler _noShow;
@@ -132,12 +136,16 @@ public sealed class AppointmentsController : ControllerBase
     public AppointmentsController(
         IClinicQuery query,
         BookAppointmentHandler book,
+        HoldSlotHandler hold,
+        ReleaseHoldHandler release,
         CancelAppointmentHandler cancel,
         CompleteAppointmentHandler complete,
         NoShowAppointmentHandler noShow)
     {
         _query = query;
         _book = book;
+        _hold = hold;
+        _release = release;
         _cancel = cancel;
         _complete = complete;
         _noShow = noShow;
@@ -163,6 +171,22 @@ public sealed class AppointmentsController : ControllerBase
     {
         var id = await _book.Handle(RequiredGuid("patient_id"), request.SlotId, cancellationToken);
         return Created($"/api/appointments/{id}", new { id });
+    }
+
+    [HttpPost("hold")]
+    [Authorize(Roles = "Patient")]
+    public async Task<IActionResult> Hold([FromBody] BookSlotRequest request, CancellationToken cancellationToken)
+    {
+        var hold = await _hold.Handle(RequiredGuid("patient_id"), request.SlotId, cancellationToken);
+        return Ok(new { heldUntil = hold.HeldUntil, startsAt = hold.StartsAt, endsAt = hold.EndsAt, amount = "150,00 zł" });
+    }
+
+    [HttpPost("release")]
+    [Authorize(Roles = "Patient")]
+    public async Task<IActionResult> Release([FromBody] BookSlotRequest request, CancellationToken cancellationToken)
+    {
+        await _release.Handle(RequiredGuid("patient_id"), request.SlotId, cancellationToken);
+        return NoContent();
     }
 
     [HttpPost("{id:guid}/cancel")]
@@ -251,6 +275,52 @@ public sealed class NotificationsController : ControllerBase
     public async Task<IReadOnlyList<StoredNotice>> Latest(CancellationToken cancellationToken)
     {
         return await _log.LatestAsync(20, cancellationToken);
+    }
+}
+
+[ApiController]
+[Authorize]
+[Route("api/me")]
+public sealed class ProfileController : ControllerBase
+{
+    private readonly IProfileStore _profiles;
+
+    public ProfileController(IProfileStore profiles)
+    {
+        _profiles = profiles;
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<OwnProfile>> Get(CancellationToken cancellationToken)
+    {
+        var profile = await _profiles.GetAsync(RequiredUserId(), cancellationToken);
+        return profile is null ? NotFound(new { error = "Nie ma takiego konta." }) : profile;
+    }
+
+    [HttpPut]
+    public async Task<IActionResult> Update([FromBody] ProfileUpdate request, CancellationToken cancellationToken)
+    {
+        await _profiles.UpdateAsync(RequiredUserId(), request, cancellationToken);
+        return NoContent();
+    }
+
+    [HttpPut("hours")]
+    [Authorize(Roles = "Doctor")]
+    public async Task<IActionResult> Hours([FromBody] List<HoursEdit> hours, CancellationToken cancellationToken)
+    {
+        await _profiles.UpdateHoursAsync(RequiredUserId(), hours, cancellationToken);
+        return NoContent();
+    }
+
+    private Guid RequiredUserId()
+    {
+        var value = User.FindFirst("sub")?.Value;
+        if (!Guid.TryParse(value, out var id))
+        {
+            throw new ForbiddenException("Brak profilu wymaganego dla tej operacji.");
+        }
+
+        return id;
     }
 }
 
