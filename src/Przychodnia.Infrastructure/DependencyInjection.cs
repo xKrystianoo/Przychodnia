@@ -21,6 +21,7 @@ public static class DependencyInjection
         services.AddScoped<IClinicQuery>(provider => provider.GetRequiredService<ClinicStore>());
         services.AddScoped<INotificationLog>(provider => provider.GetRequiredService<ClinicStore>());
         services.AddScoped<IProfileStore>(provider => provider.GetRequiredService<ClinicStore>());
+        services.AddScoped<ISlotEditor>(provider => provider.GetRequiredService<ClinicStore>());
         services.AddSingleton<IPasswordHasher, PasswordHasherAdapter>();
         services.AddSingleton<IClinicClock, SystemClinicClock>();
         services.AddSingleton(provider => new RabbitMqNotifications(

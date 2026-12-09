@@ -51,6 +51,7 @@ public sealed class ClinicDbContext : DbContext
             entity.Property(doctor => doctor.ClinicName).HasMaxLength(160).IsRequired();
             entity.Property(doctor => doctor.Street).HasMaxLength(160).IsRequired();
             entity.Property(doctor => doctor.Bio).HasMaxLength(2000).IsRequired();
+            entity.Property(doctor => doctor.VisitPrice).HasPrecision(8, 2);
             entity.HasOne<UserAccount>().WithMany().HasForeignKey(doctor => doctor.UserId);
         });
 
@@ -66,6 +67,7 @@ public sealed class ClinicDbContext : DbContext
         {
             entity.ToTable("time_slots");
             entity.HasKey(slot => slot.Id);
+            entity.Property(slot => slot.Note).HasMaxLength(200);
             entity.HasIndex(slot => new { slot.DoctorId, slot.StartsAt }).IsUnique();
             entity.HasOne<Doctor>().WithMany().HasForeignKey(slot => slot.DoctorId);
         });

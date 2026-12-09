@@ -18,6 +18,7 @@ public interface IBookingContext
     Task<TimeSlot?> LockSlotAsync(Guid slotId, CancellationToken cancellationToken);
     Task<Appointment?> LockAppointmentAsync(Guid appointmentId, CancellationToken cancellationToken);
     Task<bool> PatientExistsAsync(Guid patientId, CancellationToken cancellationToken);
+    Task<decimal> VisitPriceAsync(Guid doctorId, CancellationToken cancellationToken);
     Task AddAppointmentAsync(Appointment appointment, CancellationToken cancellationToken);
 }
 
@@ -51,6 +52,11 @@ public interface INotificationPublisher
 public interface INotificationLog
 {
     Task<IReadOnlyList<StoredNotice>> LatestAsync(int take, CancellationToken cancellationToken);
+}
+
+public interface ISlotEditor
+{
+    Task EditAsync(Guid doctorId, Guid slotId, bool closed, string? note, CancellationToken cancellationToken);
 }
 
 public interface IProfileStore

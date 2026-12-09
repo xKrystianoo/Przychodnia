@@ -178,7 +178,11 @@ static async Task PrepareDatabase(WebApplication app)
         ALTER TABLE patients ADD COLUMN IF NOT EXISTS "Phone" character varying(40) NOT NULL DEFAULT '';
         ALTER TABLE time_slots ADD COLUMN IF NOT EXISTS "HeldByPatientId" uuid;
         ALTER TABLE time_slots ADD COLUMN IF NOT EXISTS "HeldUntil" timestamp with time zone;
+        ALTER TABLE time_slots ADD COLUMN IF NOT EXISTS "IsClosed" boolean NOT NULL DEFAULT false;
+        ALTER TABLE time_slots ADD COLUMN IF NOT EXISTS "Note" character varying(200);
+        ALTER TABLE doctors ADD COLUMN IF NOT EXISTS "VisitPrice" numeric(8,2) NOT NULL DEFAULT 150;
         """);
     await ClinicSeeder.SeedAsync(db, scope.ServiceProvider.GetRequiredService<IPasswordHasher>());
     await ClinicSeeder.EnsureHorizonAsync(db);
+    await ClinicSeeder.EnsureCatalogAsync(db);
 }

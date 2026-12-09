@@ -81,10 +81,12 @@ public sealed class AuthController : ControllerBase
 public sealed class DoctorsController : ControllerBase
 {
     private readonly IClinicQuery _query;
+    private readonly ISlotEditor _slots;
 
-    public DoctorsController(IClinicQuery query)
+    public DoctorsController(IClinicQuery query, ISlotEditor slots)
     {
         _query = query;
+        _slots = slots;
     }
 
     [HttpGet]
@@ -117,6 +119,20 @@ public sealed class DoctorsController : ControllerBase
         }
 
         return entries.Select(entry => entry with { PatientName = null }).ToList();
+    }
+
+    [HttpPut("{id:guid}/slots/{slotId:guid}")]
+    [Authorize(Roles = "Doctor")]
+    public async Task<IActionResult> EditSlot(Guid id, Guid slotId, [FromBody] SlotEdit request, CancellationToken cancellationToken)
+    {
+        var doctorId = User.FindFirst("doctor_id")?.Value;
+        if (!Guid.TryParse(doctorId, out var ownId) || ownId != id)
+        {
+            throw new ForbiddenException("Możesz zmieniać tylko własny grafik.");
+        }
+
+        await _slots.EditAsync(id, slotId, request.Closed, request.Note, cancellationToken);
+        return NoContent();
     }
 }
 
@@ -178,7 +194,7 @@ public sealed class AppointmentsController : ControllerBase
     public async Task<IActionResult> Hold([FromBody] BookSlotRequest request, CancellationToken cancellationToken)
     {
         var hold = await _hold.Handle(RequiredGuid("patient_id"), request.SlotId, cancellationToken);
-        return Ok(new { heldUntil = hold.HeldUntil, startsAt = hold.StartsAt, endsAt = hold.EndsAt, amount = "150,00 zł" });
+        return Ok(new { heldUntil = hold.HeldUntil, startsAt = hold.StartsAt, endsAt = hold.EndsAt, visitPrice = hold.VisitPrice });
     }
 
     [HttpPost("release")]

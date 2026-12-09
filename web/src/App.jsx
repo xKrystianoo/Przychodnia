@@ -270,8 +270,55 @@ function weekLabel(key) {
   return `${format.format(start)} – ${format.format(end)}`;
 }
 
-function WeekSchedule({ slots, renderSlot }) {
-  const [shown, setShown] = useState(1);
+function zloty(value) {
+  const amount = Number(value || 0);
+  return `${new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 0 }).format(amount)} zł`;
+}
+
+function warsawDate(iso) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Warsaw",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(new Date(iso));
+  const [year, month, day] = parts.split("-").map(Number);
+  return { year, month, day, key: parts };
+}
+
+function monthTitle(year, month) {
+  return new Intl.DateTimeFormat("pl-PL", { month: "long", year: "numeric", timeZone: "UTC" })
+    .format(new Date(Date.UTC(year, month - 1, 1, 12)));
+}
+
+function shiftMonth(year, month, delta) {
+  const date = new Date(Date.UTC(year, month - 1 + delta, 1));
+  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 };
+}
+
+function WeekColumns({ weekSlots, renderSlot }) {
+  return (
+    <div className="days">
+      {groupByDay(weekSlots, (slot) => slot.startsAt).map(([day, daySlots]) => (
+        <div className="day-col" key={day}>
+          <h3>{day}</h3>
+          {daySlots.map(renderSlot)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ScheduleView({ slots, renderSlot }) {
+  const [stage, setStage] = useState("week");
+  const today = warsawDate(new Date().toISOString());
+  const [cursor, setCursor] = useState({ year: today.year, month: today.month });
+  const [selectedKey, setSelectedKey] = useState(null);
+  useEffect(() => {
+    if (stage === "calendar" && selectedKey) {
+      document.getElementById("cal-day")?.scrollIntoView({ block: "nearest" });
+    }
+  }, [stage, selectedKey]);
   const weeks = useMemo(() => {
     const groups = new Map();
     for (const slot of slots) {
@@ -281,32 +328,123 @@ function WeekSchedule({ slots, renderSlot }) {
     }
     return [...groups.entries()].sort((left, right) => left[0].localeCompare(right[0]));
   }, [slots]);
-  const visible = weeks.slice(0, shown);
-  const more = weeks.length - visible.length;
+  const monthWeeks = weeks.filter(([, weekSlots]) => weekSlots.some((slot) => {
+    const date = warsawDate(slot.startsAt);
+    return date.year === today.year && date.month === today.month;
+  }));
+  const byDay = useMemo(() => {
+    const groups = new Map();
+    for (const slot of slots) {
+      const key = warsawDate(slot.startsAt).key;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(slot);
+    }
+    return groups;
+  }, [slots]);
 
+  if (slots.length === 0) return <p>Brak terminów w najbliższym roku.</p>;
+
+  if (stage === "calendar") {
+    const max = shiftMonth(today.year, today.month, 12);
+    const cursorIndex = cursor.year * 12 + cursor.month;
+    const todayIndex = today.year * 12 + today.month;
+    const maxIndex = max.year * 12 + max.month;
+    const first = new Date(Date.UTC(cursor.year, cursor.month - 1, 1));
+    const pad = (first.getUTCDay() + 6) % 7;
+    const days = new Date(Date.UTC(cursor.year, cursor.month, 0)).getUTCDate();
+    const cells = [...Array(pad).fill(null), ...Array.from({ length: days }, (_, index) => index + 1)];
+    const selected = selectedKey ? byDay.get(selectedKey) || [] : [];
+
+    return (
+      <div className="week-block">
+        <div className="row cal-nav">
+          <button type="button" className="secondary" disabled={cursorIndex <= todayIndex} onClick={() => setCursor(shiftMonth(cursor.year, cursor.month, -1))}>Poprzedni</button>
+          <h3>{monthTitle(cursor.year, cursor.month)}</h3>
+          <button type="button" className="secondary" disabled={cursorIndex >= maxIndex} onClick={() => setCursor(shiftMonth(cursor.year, cursor.month, 1))}>Następny</button>
+        </div>
+        <div className="cal-grid">
+          {["Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd"].map((name) => <div className="cal-head" key={name}>{name}</div>)}
+          {cells.map((day, index) => {
+            if (!day) return <div className="cal-day empty" key={`empty-${index}`} />;
+            const key = `${cursor.year}-${String(cursor.month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+            const daySlots = byDay.get(key) || [];
+            const open = daySlots.some((slot) => !slot.isBooked && !slot.isHeld && !slot.isClosed);
+            return (
+              <button
+                type="button"
+                key={key}
+                className={`cal-day${daySlots.length ? " has" : ""}${open ? " open" : ""}${selectedKey === key ? " on" : ""}`}
+                disabled={daySlots.length === 0}
+                onClick={() => setSelectedKey(key)}
+              >
+                <b>{day}</b>
+                {daySlots.length > 0 && <small>{open ? "wolne" : "zajęte"}</small>}
+              </button>
+            );
+          })}
+        </div>
+        {selectedKey && (
+          <div className="day-col" id="cal-day">
+            <h3>{new Date(`${selectedKey}T12:00:00Z`).toLocaleDateString("pl-PL", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}</h3>
+            {selected.map(renderSlot)}
+          </div>
+        )}
+        <button type="button" className="secondary" onClick={() => setStage("week")}>Zwiń do tygodnia</button>
+      </div>
+    );
+  }
+
+  const visible = stage === "week" ? weeks.slice(0, 1) : monthWeeks;
   return (
     <div className="week-block">
-      {visible.map(([key, weekSlots], index) => (
-        <div className="week" key={key}>
-          <h3>{index === 0 ? "Najbliższy tydzień" : "Kolejny tydzień"} · {weekLabel(key)}</h3>
-          <div className="days">
-            {groupByDay(weekSlots, (slot) => slot.startsAt).map(([day, daySlots]) => (
-              <div className="day-col" key={day}>
-                <h3>{day}</h3>
-                {daySlots.map(renderSlot)}
-              </div>
-            ))}
+      {stage === "month" && <h3 className="cal-title">{monthTitle(today.year, today.month)}</h3>}
+      {visible.map(([key, weekSlots], index) => {
+        const shown = stage === "month"
+          ? weekSlots.filter((slot) => {
+            const date = warsawDate(slot.startsAt);
+            return date.year === today.year && date.month === today.month;
+          })
+          : weekSlots;
+        if (shown.length === 0) return null;
+        return (
+          <div className="week" key={key}>
+            <h3>{stage === "week" ? "Najbliższy tydzień" : `Tydzień ${index + 1}`} · {weekLabel(key)}</h3>
+            <WeekColumns weekSlots={shown} renderSlot={renderSlot} />
           </div>
+        );
+      })}
+      {visible.length === 0 && <p>W tym miesiącu nie ma już terminów.</p>}
+      {stage === "week" && (
+        <button type="button" className="secondary" onClick={() => setStage("month")}>Pokaż miesiąc</button>
+      )}
+      {stage === "month" && (
+        <div className="row">
+          <button type="button" className="secondary" onClick={() => setStage("calendar")}>Otwórz kalendarz</button>
+          <button type="button" className="secondary" onClick={() => setStage("week")}>Zwiń do tygodnia</button>
         </div>
-      ))}
-      {weeks.length === 0 && <p>Brak terminów w najbliższym roku.</p>}
-      {more > 0 && (
-        <button type="button" className="secondary" onClick={() => setShown((count) => count + 8)}>
-          Pokaż dalsze terminy
-        </button>
       )}
     </div>
   );
+}
+
+function Remaining({ until, onDone }) {
+  const [now, setNow] = useState(Date.now());
+  const finished = useRef(false);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const next = Date.now();
+      setNow(next);
+      if (!finished.current && new Date(until).getTime() <= next) {
+        finished.current = true;
+        onDone?.();
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [until, onDone]);
+
+  const left = new Date(until).getTime() - now;
+  return left > 0 ? formatLeft(left) : "0:00";
 }
 
 function readPhoto(file) {
@@ -523,7 +661,7 @@ function PaymentScreen({ payment, token, onPaid, onLeave }) {
       <p>{when(payment.startsAt)}</p>
       <p className="countdown" aria-live="polite">{formatLeft(left)}</p>
       <p className="hint">Termin jest przytrzymany przez 10 minut. Bez płatności wraca do grafiku.</p>
-      <p className="hint">Płatność demonstracyjna. Żadna karta nie zostanie obciążona. Kwota: 150,00 zł.</p>
+      <p className="hint">Płatność demonstracyjna. Żadna karta nie zostanie obciążona. Kwota: {zloty(payment.visitPrice)}.</p>
       <form className="stack" onSubmit={pay}>
         <label>Numer karty<input value={card} onChange={(event) => setCard(event.target.value)} placeholder="4242 4242 4242 4242" /></label>
         <div className="row">
@@ -532,7 +670,7 @@ function PaymentScreen({ payment, token, onPaid, onLeave }) {
         </div>
         {error && <p className="error">{error}</p>}
         <div className="row">
-          <button className="primary" type="submit" disabled={busy || left <= 0}>Zapłać 150 zł</button>
+          <button className="primary" type="submit" disabled={busy || left <= 0}>Zapłać {zloty(payment.visitPrice)}</button>
           <button className="secondary" type="button" onClick={cancel} disabled={busy}>Anuluj płatność</button>
         </div>
       </form>
@@ -588,6 +726,7 @@ function PatientDesk({ session, onSession }) {
         slotId: slot.slotId,
         startsAt: hold.startsAt,
         heldUntil: hold.heldUntil,
+        visitPrice: hold.visitPrice,
         doctorName: selected ? `${selected.title} ${selected.fullName}` : "Wizyta"
       });
       await reload(selectedId);
@@ -687,7 +826,7 @@ function PatientDesk({ session, onSession }) {
                   <span>
                     <strong>{doctor.title} {doctor.fullName}</strong>
                     <span className="spec">{doctor.specialization}</span>
-                    <span className="meta">{doctor.city} · {doctor.hoursLabel}</span>
+                    <span className="meta">{doctor.city} · {doctor.hoursLabel} · {zloty(doctor.visitPrice)}</span>
                     <span className="meta">{doctor.nextFreeAt ? `Najbliższy wolny: ${when(doctor.nextFreeAt)}` : "Brak wolnego terminu"}</span>
                   </span>
                 </button>
@@ -711,14 +850,19 @@ function PatientDesk({ session, onSession }) {
             <p>{selected.bio}</p>
             <div className="facts">
               <div className="fact"><span>Godziny</span>{selected.hoursLabel}</div>
-              <div className="fact"><span>Wizyta</span>30 minut</div>
+              <div className="fact"><span>Wizyta</span>{zloty(selected.visitPrice)} · 30 min</div>
               <div className="fact"><span>Najbliższy wolny</span>{selected.nextFreeAt ? when(selected.nextFreeAt) : "brak"}</div>
             </div>
             {message && <p className="ok">{message}</p>}
             {error && <p className="error">{error}</p>}
-            <WeekSchedule
+            <ScheduleView
               slots={slots}
-              renderSlot={(slot) => slot.isBooked ? (
+              renderSlot={(slot) => slot.isClosed ? (
+                <button type="button" className="time-btn closed" key={slot.slotId} disabled>
+                  {timeOnly(slot.startsAt)}
+                  <small>Zamknięte · {zloty(slot.visitPrice)}{slot.note ? ` · ${slot.note}` : ""}</small>
+                </button>
+              ) : slot.isBooked ? (
                 <button type="button" className="time-btn busy" key={slot.slotId} onClick={() => book(slot.slotId)}>
                   {timeOnly(slot.startsAt)}
                   <span>Zajęty — pokaż odmowę</span>
@@ -728,20 +872,21 @@ function PatientDesk({ session, onSession }) {
                   slotId: slot.slotId,
                   startsAt: slot.startsAt,
                   heldUntil: slot.heldUntil,
+                  visitPrice: slot.visitPrice,
                   doctorName: `${selected.title} ${selected.fullName}`
                 })}>
                   {timeOnly(slot.startsAt)}
-                  <small>Dokończ płatność</small>
+                  <small>Dokończ płatność · {zloty(slot.visitPrice)} · <Remaining until={slot.heldUntil} /></small>
                 </button>
               ) : slot.isHeld ? (
                 <button type="button" className="time-btn hold" key={slot.slotId} onClick={() => setError("Termin jest w trakcie płatności innego pacjenta.")}>
                   {timeOnly(slot.startsAt)}
-                  <small>Płatność w toku</small>
+                  <small>W trakcie płatności · {zloty(slot.visitPrice)} · <Remaining until={slot.heldUntil} onDone={() => reload(selectedId)} /></small>
                 </button>
               ) : (
                 <button type="button" className="time-btn free" key={slot.slotId} onClick={() => { setError(""); setConfirm(slot); }}>
                   {timeOnly(slot.startsAt)}
-                  <small>Rezerwuj</small>
+                  <small>Rezerwuj · {zloty(slot.visitPrice)}</small>
                 </button>
               )}
             />
@@ -823,6 +968,8 @@ function DoctorDesk({ session, onSession }) {
   const [profile, setProfile] = useState(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState(null);
+  const [note, setNote] = useState("");
 
   async function reload() {
     const [visitRows, doctorRows] = await Promise.all([
@@ -863,6 +1010,29 @@ function DoctorDesk({ session, onSession }) {
     await reload();
   }
 
+  function openSlot(slot) {
+    setEditing(slot);
+    setNote(slot.note || "");
+    setError("");
+  }
+
+  async function saveSlot(closed) {
+    if (!editing || !session.doctorId) return;
+    setError("");
+    try {
+      await api(`/api/doctors/${session.doctorId}/slots/${editing.slotId}`, {
+        token: session.token,
+        method: "PUT",
+        body: { closed, note }
+      });
+      setMessage(closed ? "Godzina zamknięta." : "Godzina zapisana.");
+      setEditing(null);
+      await reload();
+    } catch (reason) {
+      setError(reason.message);
+    }
+  }
+
   const visitById = new Map(visits.map((visit) => [visit.id, visit]));
   const scheduled = visits.filter((visit) => visit.status === "Scheduled");
   const earlier = visits.filter((visit) => visit.status !== "Scheduled");
@@ -886,19 +1056,50 @@ function DoctorDesk({ session, onSession }) {
         <h2>Kalendarz wizyt</h2>
         <p className="lede">
           {profile ? `${profile.title} ${profile.fullName}, ${profile.specialization}, ${profile.hoursLabel}. ` : ""}
-          Najbliższy tydzień jest od razu. Dalsze terminy, aż do roku, otwierasz w tym samym bloku. Widzisz wyłącznie własne wizyty.
+          Najpierw widać tydzień, potem miesiąc, a dalej kalendarz na rok. Kliknij godzinę, żeby ją zamknąć, otworzyć albo dopisać notatkę. Wizyta i płatność zostają. Widzisz wyłącznie własne wizyty.
         </p>
         {message && <p className="ok">{message}</p>}
         {error && <p className="error">{error}</p>}
-        <WeekSchedule
+        <ScheduleView
           slots={slots}
           renderSlot={(slot) => {
             const visit = slot.appointmentId ? visitById.get(slot.appointmentId) : null;
-            if (visit) return <span className="free-chip" key={slot.slotId}>{timeOnly(slot.startsAt)} {visit.patientName}</span>;
-            if (slot.isHeld) return <span className="free-chip hold-chip" key={slot.slotId}>{timeOnly(slot.startsAt)} płatność</span>;
-            return <span className="free-chip" key={slot.slotId}>{timeOnly(slot.startsAt)} wolny</span>;
+            const label = visit
+              ? visit.patientName
+              : slot.isClosed
+                ? `zamknięta${slot.note ? ` · ${slot.note}` : ""}`
+                : slot.isHeld
+                  ? "płatność"
+                  : `wolna · ${zloty(slot.visitPrice)}`;
+            return (
+              <button type="button" className={`time-btn ${slot.isClosed || slot.isHeld ? "hold" : "free"}`} key={slot.slotId} onClick={() => openSlot(slot)}>
+                {timeOnly(slot.startsAt)}
+                <small>{label}</small>
+              </button>
+            );
           }}
         />
+        {editing && (
+          <div className="modal-back" role="dialog" aria-modal="true">
+            <div className="modal">
+              <h2>{when(editing.startsAt)}</h2>
+              <p>{editing.isBooked ? "Ta godzina ma wizytę." : editing.isHeld ? "Ta godzina jest w trakcie płatności." : editing.isClosed ? "Godzina jest zamknięta." : "Godzina jest wolna."}</p>
+              {(editing.isBooked || editing.isHeld) && <p className="hint">Nie da się jej zamknąć ani usunąć, dopóki wizyta albo płatność trwa.</p>}
+              <label>Notatka
+                <input maxLength={200} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Na przykład: szkolenie, przerwa" />
+              </label>
+              <div className="row">
+                {!editing.isBooked && !editing.isHeld && (
+                  <button type="button" className={editing.isClosed ? "primary" : "danger"} onClick={() => saveSlot(!editing.isClosed)}>
+                    {editing.isClosed ? "Otwórz tę godzinę" : "Zamknij tę godzinę"}
+                  </button>
+                )}
+                <button type="button" className="secondary" onClick={() => saveSlot(editing.isClosed)}>Zapisz notatkę</button>
+                <button type="button" className="secondary" onClick={() => setEditing(null)}>Anuluj</button>
+              </div>
+            </div>
+          </div>
+        )}
         <h3>Wizyty do obsłużenia</h3>
         {scheduled.map((visit) => <VisitEditor key={visit.id} visit={visit} onComplete={complete} onAct={act} />)}
         {scheduled.length === 0 && <p>Brak umówionych wizyt. Wolne terminy są w grafiku powyżej.</p>}

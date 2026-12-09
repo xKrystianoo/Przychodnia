@@ -4,7 +4,7 @@ using Przychodnia.Domain;
 
 namespace Przychodnia.Infrastructure.Persistence;
 
-public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQuery, INotificationLog, IProfileStore
+public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQuery, INotificationLog, IProfileStore, ISlotEditor
 {
     private readonly ClinicDbContext _db;
 
@@ -67,13 +67,14 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
                 doctor.ClinicName,
                 doctor.Street,
                 doctor.Bio,
-                user.AvatarData
+                user.AvatarData,
+                doctor.VisitPrice
             }).ToListAsync(cancellationToken);
 
         var hours = await _db.WorkingHours.ToListAsync(cancellationToken);
         var now = DateTime.UtcNow;
         var nextFree = await _db.TimeSlots
-            .Where(slot => !slot.IsBooked && slot.StartsAt > now && (slot.HeldUntil == null || slot.HeldUntil <= now))
+            .Where(slot => !slot.IsBooked && !slot.IsClosed && slot.StartsAt > now && (slot.HeldUntil == null || slot.HeldUntil <= now))
             .GroupBy(slot => slot.DoctorId)
             .Select(group => new { DoctorId = group.Key, At = group.Min(slot => slot.StartsAt) })
             .ToListAsync(cancellationToken);
@@ -98,6 +99,7 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
                     row.Street,
                     row.Bio,
                     row.AvatarData,
+                    row.VisitPrice,
                     nextMap.TryGetValue(row.Id, out var nextAt) ? nextAt : null);
             })
             .Where(item =>
@@ -127,6 +129,10 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
             .Where(appointment => appointment.DoctorId == doctorId && appointment.StartsAt >= fromUtc && appointment.StartsAt < toUtc)
             .ToListAsync(cancellationToken);
         var names = await PatientNames(appointments.Select(appointment => appointment.PatientId), cancellationToken);
+        var price = await _db.Doctors
+            .Where(doctor => doctor.Id == doctorId)
+            .Select(doctor => doctor.VisitPrice)
+            .FirstOrDefaultAsync(cancellationToken);
 
         var now = DateTime.UtcNow;
         return slots.Select(slot =>
@@ -143,7 +149,10 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
                 held && viewerPatientId is Guid viewer && viewer == slot.HeldByPatientId,
                 appointment?.Id,
                 appointment?.Status,
-                appointment is null ? null : names.GetValueOrDefault(appointment.PatientId));
+                appointment is null ? null : names.GetValueOrDefault(appointment.PatientId),
+                slot.IsClosed,
+                slot.Note,
+                price);
         }).ToList();
     }
 
@@ -339,7 +348,7 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
         foreach (var slot in future)
         {
             slot.ReleaseExpiredHold(now);
-            if (slot.IsBooked || slot.HasActiveHold(now))
+            if (slot.IsBooked || slot.IsClosed || slot.HasActiveHold(now))
             {
                 continue;
             }
@@ -362,6 +371,25 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
             {
                 _db.TimeSlots.Add(slot);
             }
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task EditAsync(Guid doctorId, Guid slotId, bool closed, string? note, CancellationToken cancellationToken)
+    {
+        var slot = await _db.TimeSlots.FirstOrDefaultAsync(item => item.Id == slotId && item.DoctorId == doctorId, cancellationToken)
+            ?? throw new NotFoundException("Nie ma takiego terminu.");
+        var now = DateTime.UtcNow;
+        if (closed)
+        {
+            slot.Close(note, now);
+        }
+        else
+        {
+            slot.ReleaseExpiredHold(now);
+            slot.Reopen();
+            slot.SetNote(note);
         }
 
         await _db.SaveChangesAsync(cancellationToken);
@@ -411,6 +439,15 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
         public Task<bool> PatientExistsAsync(Guid patientId, CancellationToken cancellationToken)
         {
             return _db.Patients.AnyAsync(patient => patient.Id == patientId, cancellationToken);
+        }
+
+        public async Task<decimal> VisitPriceAsync(Guid doctorId, CancellationToken cancellationToken)
+        {
+            var price = await _db.Doctors
+                .Where(doctor => doctor.Id == doctorId)
+                .Select(doctor => (decimal?)doctor.VisitPrice)
+                .FirstOrDefaultAsync(cancellationToken);
+            return price ?? 0;
         }
 
         public Task AddAppointmentAsync(Appointment appointment, CancellationToken cancellationToken)

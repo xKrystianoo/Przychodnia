@@ -30,14 +30,19 @@ public static class ClinicSeeder
         var ewa = Patient.Create(ewaUser.Id);
         db.Patients.AddRange(jan, ewa);
 
-        var doctors = Seeds.Zip(doctorUsers, (seed, user) => Doctor.Create(
-            user.Id,
-            seed.Specialization,
-            seed.Title,
-            seed.City,
-            seed.ClinicName,
-            seed.Street,
-            seed.Bio)).ToList();
+        var doctors = Seeds.Zip(doctorUsers, (seed, user) =>
+        {
+            user.SetAvatar(PortraitFor(seed.Email));
+            return Doctor.Create(
+                user.Id,
+                seed.Specialization,
+                seed.Title,
+                seed.City,
+                seed.ClinicName,
+                seed.Street,
+                seed.Bio,
+                seed.Price);
+        }).ToList();
         db.Doctors.AddRange(doctors);
 
         List<TimeSlot>? annaSlots = null;
@@ -115,6 +120,34 @@ public static class ClinicSeeder
         }
     }
 
+    public static async Task EnsureCatalogAsync(ClinicDbContext db, CancellationToken cancellationToken = default)
+    {
+        var rows = await (
+            from doctor in db.Doctors
+            join user in db.Users on doctor.UserId equals user.Id
+            select new { doctor, user }).ToListAsync(cancellationToken);
+        foreach (var row in rows)
+        {
+            if (Prices.TryGetValue(row.user.Email, out var price))
+            {
+                row.doctor.SetVisitPrice(price);
+            }
+
+            if (string.IsNullOrWhiteSpace(row.user.AvatarData))
+            {
+                row.user.SetAvatar(PortraitFor(row.user.Email));
+            }
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public static string PortraitFor(string email)
+    {
+        var name = email.Split('@')[0];
+        return $"/doctors/{name}.svg";
+    }
+
     public static string MinuteKey(DateTime value)
     {
         var utc = value.Kind == DateTimeKind.Utc ? value : DateTime.SpecifyKind(value, DateTimeKind.Utc);
@@ -172,29 +205,31 @@ public static class ClinicSeeder
     [
         new("anna@demo.pl", "Anna Lewandowska", "lek.", "Kardiologia", "Warszawa", "Przychodnia Śródmieście", "ul. Marszałkowska 84",
             "Przyjmuje dorosłych z nadciśnieniem, kołataniem serca i bólem w klatce. Wizyta obejmuje wywiad, pomiar ciśnienia i plan kontroli.",
-            new TimeOnly(8, 0), new TimeOnly(12, 0)),
+            new TimeOnly(8, 0), new TimeOnly(12, 0), 200m),
         new("piotr@demo.pl", "Piotr Mazur", "lek.", "Medycyna rodzinna", "Warszawa", "Przychodnia Śródmieście", "ul. Marszałkowska 84",
             "Lekarz pierwszego kontaktu. Zajmuje się infekcjami, badaniami okresowymi i prowadzeniem chorób przewlekłych.",
-            new TimeOnly(12, 0), new TimeOnly(16, 0)),
+            new TimeOnly(12, 0), new TimeOnly(16, 0), 150m),
         new("katarzyna@demo.pl", "Katarzyna Wójcik", "dr n. med.", "Dermatologia", "Kraków", "Przychodnia Kazimierz", "ul. Dietla 22",
             "Konsultuje zmiany skórne, trądzik i znamiona. Na wizytę warto zabrać listę kosmetyków i wcześniejsze wyniki.",
-            new TimeOnly(9, 0), new TimeOnly(13, 0)),
+            new TimeOnly(9, 0), new TimeOnly(13, 0), 250m),
         new("tomasz@demo.pl", "Tomasz Zieliński", "lek.", "Ortopedia", "Warszawa", "Przychodnia Śródmieście", "ul. Marszałkowska 84",
             "Pomaga przy bólu stawów, urazach sportowych i dolegliwościach kręgosłupa. Ocenia, czy potrzebne jest badanie obrazowe.",
-            new TimeOnly(10, 0), new TimeOnly(15, 0)),
+            new TimeOnly(10, 0), new TimeOnly(15, 0), 220m),
         new("magdalena@demo.pl", "Magdalena Kamińska", "lek.", "Pediatria", "Gdańsk", "Przychodnia Wrzeszcz", "al. Grunwaldzka 136",
             "Przyjmuje niemowlęta, dzieci i nastolatków. Rodzic zostaje na wizycie, a kalendarz jest krótszy rano, gdy przychodzi najwięcej maluchów.",
-            new TimeOnly(8, 0), new TimeOnly(13, 0)),
+            new TimeOnly(8, 0), new TimeOnly(13, 0), 180m),
         new("adam@demo.pl", "Adam Nowicki", "dr n. med.", "Neurologia", "Wrocław", "Przychodnia Stare Miasto", "ul. Świdnicka 10",
             "Konsultuje bóle głowy, zawroty i zaburzenia czucia. Przed wizytą warto spisać, od kiedy trwają objawy.",
-            new TimeOnly(11, 0), new TimeOnly(16, 0)),
+            new TimeOnly(11, 0), new TimeOnly(16, 0), 260m),
         new("joanna@demo.pl", "Joanna Lis", "lek.", "Laryngologia", "Poznań", "Przychodnia Jeżyce", "ul. Dąbrowskiego 45",
             "Zajmuje się uchem, nosem i gardłem: infekcjami, chrypką i niedosłuchem. Bada pacjenta na miejscu.",
-            new TimeOnly(8, 0), new TimeOnly(12, 0)),
+            new TimeOnly(8, 0), new TimeOnly(12, 0), 190m),
         new("marek@demo.pl", "Marek Adamski", "dr n. med.", "Ginekologia", "Warszawa", "Przychodnia Śródmieście", "ul. Marszałkowska 84",
             "Prowadzi wizyty kontrolne, antykoncepcję i diagnostykę dolegliwości. Przyjmuje po południu, od poniedziałku do piątku.",
-            new TimeOnly(14, 0), new TimeOnly(18, 0))
+            new TimeOnly(14, 0), new TimeOnly(18, 0), 240m)
     ];
+
+    private static readonly Dictionary<string, decimal> Prices = Seeds.ToDictionary(seed => seed.Email, seed => seed.Price);
 
     private sealed record DoctorSeed(
         string Email,
@@ -206,5 +241,6 @@ public static class ClinicSeeder
         string Street,
         string Bio,
         TimeOnly From,
-        TimeOnly To);
+        TimeOnly To,
+        decimal Price);
 }

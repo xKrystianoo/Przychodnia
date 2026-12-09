@@ -78,7 +78,7 @@ public class SlotConflictTests
         var doctorUser = UserAccount.Create("d@it.pl", "x", "Lekarz Test", UserRole.Doctor);
         db.Users.AddRange(firstUser, secondUser, doctorUser);
         db.Patients.AddRange(Patient.Create(firstUser.Id), Patient.Create(secondUser.Id));
-        var doctor = Doctor.Create(doctorUser.Id, "Kardiologia", "lek.", "Warszawa", "Przychodnia", "ul. Test 1", "Opis testowy.");
+        var doctor = Doctor.Create(doctorUser.Id, "Kardiologia", "lek.", "Warszawa", "Przychodnia", "ul. Test 1", "Opis testowy.", 150m);
         db.Doctors.Add(doctor);
         var hours = new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday }
             .Select(day => WorkingHours.Create(doctor.Id, day, new TimeOnly(8, 0), new TimeOnly(16, 0)))

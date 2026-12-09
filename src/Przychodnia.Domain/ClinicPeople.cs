@@ -44,6 +44,15 @@ public sealed class UserAccount
         }
 
         var value = dataUrl.Trim();
+        if (value.StartsWith("/doctors/", StringComparison.Ordinal)
+            && value.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)
+            && value.Length <= 80
+            && !value.Contains("..", StringComparison.Ordinal))
+        {
+            AvatarData = value;
+            return;
+        }
+
         if (!value.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase) || value.Length > 250_000)
         {
             throw new DomainException("Zdjęcie jest za duże albo w złym formacie. Wybierz mniejszy plik.");
@@ -94,6 +103,7 @@ public sealed class Doctor
     public string ClinicName { get; private set; } = "";
     public string Street { get; private set; } = "";
     public string Bio { get; private set; } = "";
+    public decimal VisitPrice { get; private set; }
 
     public static Doctor Create(
         Guid userId,
@@ -102,7 +112,8 @@ public sealed class Doctor
         string city,
         string clinicName,
         string street,
-        string bio)
+        string bio,
+        decimal visitPrice)
     {
         if (string.IsNullOrWhiteSpace(specialization))
         {
@@ -123,8 +134,24 @@ public sealed class Doctor
             City = city.Trim(),
             ClinicName = clinicName.Trim(),
             Street = (street ?? "").Trim(),
-            Bio = (bio ?? "").Trim()
+            Bio = (bio ?? "").Trim(),
+            VisitPrice = CheckedPrice(visitPrice)
         };
+    }
+
+    public void SetVisitPrice(decimal visitPrice)
+    {
+        VisitPrice = CheckedPrice(visitPrice);
+    }
+
+    private static decimal CheckedPrice(decimal visitPrice)
+    {
+        if (visitPrice < 1 || visitPrice > 5000)
+        {
+            throw new DomainException("Cena wizyty jest poza zakresem.");
+        }
+
+        return decimal.Round(visitPrice, 2);
     }
 
     public void Update(string title, string specialization, string city, string clinicName, string street, string bio)

@@ -27,7 +27,8 @@ public sealed class HoldSlotHandler
             var now = _clock.UtcNow;
             var until = now.Add(TimeSlot.PaymentWindow);
             slot.Hold(patientId, until, now);
-            return new HoldResult(slot.HeldUntil!.Value, slot.StartsAt, slot.EndsAt);
+            var price = await context.VisitPriceAsync(slot.DoctorId, cancellationToken);
+            return new HoldResult(slot.HeldUntil!.Value, slot.StartsAt, slot.EndsAt, price);
         }, cancellationToken);
     }
 }

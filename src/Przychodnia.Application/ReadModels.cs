@@ -17,6 +17,7 @@ public sealed record DoctorListItem(
     string Street,
     string Bio,
     string? AvatarData,
+    decimal VisitPrice,
     DateTime? NextFreeAt);
 
 public sealed record CalendarEntry(
@@ -29,7 +30,10 @@ public sealed record CalendarEntry(
     bool HeldByMe,
     Guid? AppointmentId,
     AppointmentStatus? Status,
-    string? PatientName);
+    string? PatientName,
+    bool IsClosed,
+    string? Note,
+    decimal VisitPrice);
 
 public sealed record AppointmentDetails(
     Guid Id,
@@ -81,4 +85,6 @@ public sealed record ProfileUpdate(
     string? Street,
     string? Bio);
 
-public sealed record HoldResult(DateTime HeldUntil, DateTime StartsAt, DateTime EndsAt);
+public sealed record HoldResult(DateTime HeldUntil, DateTime StartsAt, DateTime EndsAt, decimal VisitPrice);
+
+public sealed record SlotEdit(bool Closed, string? Note);

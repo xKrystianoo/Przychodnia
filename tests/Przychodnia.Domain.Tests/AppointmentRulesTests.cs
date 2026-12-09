@@ -183,6 +183,42 @@ public class AppointmentRulesTests
         Assert.False(slot.IsBooked);
     }
 
+    [Fact]
+    public void Zamkniecie_jednej_godziny_zostawia_slot_i_blokuje_rezerwacje()
+    {
+        var slot = FutureSlot();
+        var id = slot.Id;
+
+        slot.Close("Szkolenie", Now);
+
+        Assert.Equal(id, slot.Id);
+        Assert.True(slot.IsClosed);
+        Assert.Equal("Szkolenie", slot.Note);
+        var blocked = Assert.Throws<DomainException>(() => Appointment.Schedule(Guid.NewGuid(), slot, Now));
+        Assert.Equal("Ten termin jest zamknięty przez lekarza.", blocked.Message);
+        Assert.False(slot.IsBooked);
+
+        slot.Reopen();
+        Assert.False(slot.IsClosed);
+        Appointment.Schedule(Guid.NewGuid(), slot, Now);
+        Assert.True(slot.IsBooked);
+        Assert.Equal(id, slot.Id);
+
+        var held = FutureSlot();
+        held.Hold(Guid.NewGuid(), Now.Add(TimeSlot.PaymentWindow), Now);
+        var duringPayment = Assert.Throws<DomainException>(() => held.Close("Przerwa", Now));
+        Assert.Equal("Nie można zamknąć terminu, który jest w trakcie płatności.", duringPayment.Message);
+        Assert.False(held.IsClosed);
+        Assert.NotNull(held.HeldByPatientId);
+
+        var booked = FutureSlot();
+        Appointment.Schedule(Guid.NewGuid(), booked, Now);
+        var duringVisit = Assert.Throws<DomainException>(() => booked.Close(null, Now));
+        Assert.Equal("Nie można zamknąć terminu, który ma wizytę.", duringVisit.Message);
+        Assert.True(booked.IsBooked);
+        Assert.False(booked.IsClosed);
+    }
+
     private static Appointment ScheduledVisit()
     {
         return Appointment.Schedule(Guid.NewGuid(), FutureSlot(), Now);

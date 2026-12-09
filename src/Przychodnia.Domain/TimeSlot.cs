@@ -13,6 +13,8 @@ public sealed class TimeSlot
     public DateTime StartsAt { get; private set; }
     public DateTime EndsAt { get; private set; }
     public bool IsBooked { get; private set; }
+    public bool IsClosed { get; private set; }
+    public string? Note { get; private set; }
     public Guid? HeldByPatientId { get; private set; }
     public DateTime? HeldUntil { get; private set; }
 
@@ -50,7 +52,45 @@ public sealed class TimeSlot
             throw new SlotAlreadyBookedException();
         }
 
+        if (IsClosed)
+        {
+            throw new DomainException("Ten termin jest zamknięty przez lekarza.");
+        }
+
         IsBooked = true;
+    }
+
+    public void Close(string? note, DateTime nowUtc)
+    {
+        ReleaseExpiredHold(nowUtc);
+        if (IsBooked)
+        {
+            throw new DomainException("Nie można zamknąć terminu, który ma wizytę.");
+        }
+
+        if (HasActiveHold(nowUtc))
+        {
+            throw new DomainException("Nie można zamknąć terminu, który jest w trakcie płatności.");
+        }
+
+        IsClosed = true;
+        SetNote(note);
+    }
+
+    public void Reopen()
+    {
+        IsClosed = false;
+    }
+
+    public void SetNote(string? note)
+    {
+        var value = (note ?? "").Trim();
+        if (value.Length > 200)
+        {
+            throw new DomainException("Notatka może mieć najwyżej 200 znaków.");
+        }
+
+        Note = value.Length == 0 ? null : value;
     }
 
     public bool HasActiveHold(DateTime nowUtc)
@@ -74,6 +114,11 @@ public sealed class TimeSlot
         if (IsBooked)
         {
             throw new SlotAlreadyBookedException();
+        }
+
+        if (IsClosed)
+        {
+            throw new DomainException("Ten termin jest zamknięty przez lekarza.");
         }
 
         if (HasActiveHold(nowUtc) && HeldByPatientId != patientId)
