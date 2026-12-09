@@ -7,10 +7,12 @@ namespace Przychodnia.Infrastructure.Persistence;
 public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQuery, INotificationLog, IProfileStore, ISlotEditor, IDoctorFeedback
 {
     private readonly ClinicDbContext _db;
+    private readonly IPasswordHasher _passwords;
 
-    public ClinicStore(ClinicDbContext db)
+    public ClinicStore(ClinicDbContext db, IPasswordHasher passwords)
     {
         _db = db;
+        _passwords = passwords;
     }
 
     public async Task<T> InTransactionAsync<T>(Func<IBookingContext, Task<T>> action, CancellationToken cancellationToken)
@@ -316,18 +318,54 @@ public sealed class ClinicStore : IBookingUnitOfWork, IUserDirectory, IClinicQue
             doctor?.ClinicName,
             doctor?.Street,
             doctor?.Bio,
-            hours);
+            hours,
+            patient?.DateOfBirth);
     }
 
     public async Task UpdateAsync(Guid userId, ProfileUpdate update, CancellationToken cancellationToken)
     {
         var user = await _db.Users.FirstOrDefaultAsync(item => item.Id == userId, cancellationToken)
             ?? throw new NotFoundException("Nie ma takiego konta.");
-        user.Rename(update.FullName);
+        var patient = await _db.Patients.FirstOrDefaultAsync(item => item.UserId == userId, cancellationToken);
+        if (patient is not null && update.FirstName is not null)
+        {
+            user.Rename(update.FirstName, update.LastName ?? "");
+        }
+        else
+        {
+            user.Rename(update.FullName);
+        }
+
         user.SetAvatar(update.AvatarData);
 
-        var patient = await _db.Patients.FirstOrDefaultAsync(item => item.UserId == userId, cancellationToken);
-        patient?.SetPhone(update.Phone);
+        if (patient is not null)
+        {
+            patient.SetPhone(update.Phone);
+            patient.SetDateOfBirth(update.DateOfBirth);
+            if (string.IsNullOrWhiteSpace(update.Email))
+            {
+                throw new DomainException("E-mail jest wymagany.");
+            }
+
+            var email = update.Email.Trim().ToLowerInvariant();
+            var taken = await _db.Users.AnyAsync(other => other.Id != user.Id && other.Email == email, cancellationToken);
+            if (taken)
+            {
+                throw new DomainException("Ten adres e-mail jest już używany.");
+            }
+
+            user.ChangeEmail(email);
+            if (!string.IsNullOrWhiteSpace(update.NewPassword))
+            {
+                var password = update.NewPassword.Trim();
+                if (password.Length < 6)
+                {
+                    throw new DomainException("Nowe hasło musi mieć co najmniej 6 znaków.");
+                }
+
+                user.ChangePasswordHash(_passwords.Hash(password));
+            }
+        }
 
         var doctor = await _db.Doctors.FirstOrDefaultAsync(item => item.UserId == userId, cancellationToken);
         doctor?.Update(

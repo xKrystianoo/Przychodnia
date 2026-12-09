@@ -316,6 +316,11 @@ button:disabled { opacity: 0.55; cursor: default; }
 .avatar.lg { width: 5.4rem; height: 5.4rem; font-size: 1.3rem; }
 img.avatar { object-fit: cover; display: block; }
 
+.req { color: #9a3048; }
+.account-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; }
+.birth { border: 1px solid #e6dfd4; border-radius: 0.8rem; padding: 0.75rem 0.85rem 0.9rem; }
+.birth legend { padding: 0 0.3rem; font-weight: 700; }
+.birth-row { display: grid; grid-template-columns: 0.7fr 1.4fr 0.9fr; gap: 0.6rem; }
 .photo-btn { color: var(--teal-dark); font-weight: 700; cursor: pointer; }
 .photo-btn input { display: none; }
 .check { display: flex; align-items: center; gap: 0.45rem; font-weight: 650; }
@@ -457,7 +462,7 @@ img.avatar { object-fit: cover; display: block; }
 .record { background: var(--sand); border-radius: 0.8rem; padding: 0.7rem 0.8rem; display: grid; gap: 0.2rem; }
 
 @media (max-width: 900px) {
-  .login-screen, .layout, .facts { grid-template-columns: 1fr; }
+  .login-screen, .layout, .facts, .account-grid, .birth-row { grid-template-columns: 1fr; }
   .login-brand { padding: 2rem 1.4rem; }
   .sticky { position: static; }
   .who span { display: none; }

@@ -38,6 +38,7 @@ public sealed class ClinicDbContext : DbContext
             entity.ToTable("patients");
             entity.HasKey(patient => patient.Id);
             entity.Property(patient => patient.Phone).HasMaxLength(40).IsRequired();
+            entity.Property(patient => patient.DateOfBirth).HasColumnType("date");
             entity.HasIndex(patient => patient.UserId).IsUnique();
             entity.HasOne<UserAccount>().WithMany().HasForeignKey(patient => patient.UserId);
         });

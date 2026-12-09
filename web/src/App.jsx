@@ -96,9 +96,13 @@ export default function App() {
   const [page, setPage] = useState("search");
   const [menuOpen, setMenuOpen] = useState(false);
 
-  function login(next) {
+  function updateSession(next) {
     sessionStorage.setItem("przychodnia", JSON.stringify(next));
     setSession(next);
+  }
+
+  function login(next) {
+    updateSession(next);
     setPage("search");
     setMenuOpen(false);
   }
@@ -159,8 +163,8 @@ export default function App() {
       </header>
       <main className="layout">
         <section className="stack">
-          {session.role === "Patient" && <PatientDesk session={session} onSession={login} page={page} onPage={openPage} />}
-          {session.role === "Doctor" && <DoctorDesk session={session} onSession={login} />}
+          {session.role === "Patient" && <PatientDesk session={session} onSession={updateSession} page={page} onPage={openPage} />}
+          {session.role === "Doctor" && <DoctorDesk session={session} onSession={updateSession} />}
           {session.role === "Reception" && <ReceptionDesk session={session} />}
         </section>
         <Notifications token={session.token} />
@@ -504,6 +508,55 @@ function formatLeft(ms) {
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
 
+const MONTHS = ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec", "sierpień", "wrzesień", "październik", "listopad", "grudzień"];
+const BIRTH_YEARS = Array.from({ length: new Date().getFullYear() - 1899 }, (_, index) => new Date().getFullYear() - index);
+
+function splitName(fullName) {
+  const parts = (fullName || "").trim().split(/\s+/).filter(Boolean);
+  return { firstName: parts[0] || "", lastName: parts.slice(1).join(" ") };
+}
+
+function birthParts(value) {
+  if (!value) return { birthDay: "", birthMonth: "", birthYear: "" };
+  const [year, month, day] = String(value).slice(0, 10).split("-");
+  return { birthDay: String(Number(day)), birthMonth: String(Number(month)), birthYear: year };
+}
+
+function birthIso(form) {
+  const day = form.birthDay;
+  const month = form.birthMonth;
+  const year = form.birthYear;
+  if (!day && !month && !year) return null;
+  if (!day || !month || !year) throw new Error("Uzupełnij dzień, miesiąc i rok urodzenia.");
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  if (date.getUTCFullYear() !== Number(year) || date.getUTCMonth() !== Number(month) - 1 || date.getUTCDate() !== Number(day)) {
+    throw new Error("Taka data urodzenia nie istnieje.");
+  }
+  const today = new Date();
+  const todayKey = today.getFullYear() * 10000 + (today.getMonth() + 1) * 100 + today.getDate();
+  if (Number(year) * 10000 + Number(month) * 100 + Number(day) > todayKey) {
+    throw new Error("Data urodzenia nie może być z przyszłości.");
+  }
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function patientAccount(form) {
+  const firstName = (form.firstName || "").trim();
+  const lastName = (form.lastName || "").trim();
+  if (!firstName || !lastName) throw new Error("Imię i nazwisko są wymagane.");
+  if (!(form.email || "").trim()) throw new Error("E-mail jest wymagany.");
+  return {
+    fullName: `${firstName} ${lastName}`,
+    firstName,
+    lastName,
+    phone: form.phone || "",
+    avatarData: form.avatarData ?? null,
+    email: form.email.trim(),
+    newPassword: (form.newPassword || "").trim() ? form.newPassword : null,
+    dateOfBirth: birthIso(form)
+  };
+}
+
 function ProfileEditor({ token, role, onSaved, onHoursSaved }) {
   const [form, setForm] = useState(null);
   const [hours, setHours] = useState([]);
@@ -512,7 +565,7 @@ function ProfileEditor({ token, role, onSaved, onHoursSaved }) {
 
   useEffect(() => {
     api("/api/me", { token }).then((profile) => {
-      setForm(profile);
+      setForm({ ...profile, ...splitName(profile.fullName), ...birthParts(profile.dateOfBirth), newPassword: "" });
       const byDay = Object.fromEntries((profile.hours || []).map((hour) => [hour.day, hour]));
       setHours(WEEKDAYS.map(([day]) => ({
         day,
@@ -542,9 +595,22 @@ function ProfileEditor({ token, role, onSaved, onHoursSaved }) {
     setError("");
     setMessage("");
     try {
-      await api("/api/me", { token, method: "PUT", body: form });
-      onSaved?.(form);
-      setMessage("Profil zapisany.");
+      const body = role === "Patient" ? patientAccount(form) : form;
+      await api("/api/me", { token, method: "PUT", body });
+      const saved = role === "Patient"
+        ? {
+          ...form,
+          fullName: `${form.firstName.trim()} ${form.lastName.trim()}`,
+          email: form.email.trim().toLowerCase(),
+          newPassword: "",
+          dateOfBirth: birthIso(form)
+        }
+        : form;
+      setForm(saved);
+      onSaved?.(saved);
+      setMessage(role === "Patient" && form.newPassword.trim()
+        ? "Profil zapisany. Nowe hasło zadziała przy następnym logowaniu."
+        : "Profil zapisany.");
     } catch (reason) {
       setError(reason.message);
     }
@@ -569,14 +635,68 @@ function ProfileEditor({ token, role, onSaved, onHoursSaved }) {
     <div className="stack">
       <form className="stack" onSubmit={saveProfile}>
         <div className="profile-head">
-          <Avatar name={form.fullName} photo={form.avatarData} large />
+          <Avatar name={role === "Patient" ? `${form.firstName || ""} ${form.lastName || ""}`.trim() : form.fullName} photo={form.avatarData} large />
           <label className="photo-btn">
             Zmień zdjęcie
             <input type="file" accept="image/*" onChange={onPhoto} />
           </label>
         </div>
-        <label>Imię i nazwisko<input value={form.fullName || ""} onChange={(event) => setField("fullName", event.target.value)} /></label>
-        {role === "Patient" && <label>Telefon<input value={form.phone || ""} onChange={(event) => setField("phone", event.target.value)} /></label>}
+        {role === "Patient" ? (
+          <>
+            <p className="hint">Pola oznaczone * są wymagane.</p>
+            <div className="account-grid">
+              <label>
+                <span>Imię <span className="req">*</span></span>
+                <input required value={form.firstName || ""} onChange={(event) => setField("firstName", event.target.value)} />
+              </label>
+              <label>
+                <span>Nazwisko <span className="req">*</span></span>
+                <input required value={form.lastName || ""} onChange={(event) => setField("lastName", event.target.value)} />
+              </label>
+            </div>
+            <fieldset className="birth">
+              <legend>Data urodzenia</legend>
+              <div className="birth-row">
+                <label>
+                  <span>Dzień</span>
+                  <select value={form.birthDay || ""} onChange={(event) => setField("birthDay", event.target.value)}>
+                    <option value="">—</option>
+                    {Array.from({ length: 31 }, (_, index) => index + 1).map((day) => <option key={day} value={day}>{day}</option>)}
+                  </select>
+                </label>
+                <label>
+                  <span>Miesiąc</span>
+                  <select value={form.birthMonth || ""} onChange={(event) => setField("birthMonth", event.target.value)}>
+                    <option value="">—</option>
+                    {MONTHS.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
+                  </select>
+                </label>
+                <label>
+                  <span>Rok</span>
+                  <select value={form.birthYear || ""} onChange={(event) => setField("birthYear", event.target.value)}>
+                    <option value="">—</option>
+                    {BIRTH_YEARS.map((year) => <option key={year} value={year}>{year}</option>)}
+                  </select>
+                </label>
+              </div>
+            </fieldset>
+            <label>
+              <span>Hasło</span>
+              <input type="password" autoComplete="new-password" value={form.newPassword || ""} placeholder="Nowe hasło" onChange={(event) => setField("newPassword", event.target.value)} />
+            </label>
+            <p className="hint">Wpisz nowe hasło, aby je zmienić. Puste pole zostawia dotychczasowe.</p>
+            <label>
+              <span>Telefon</span>
+              <input value={form.phone || ""} onChange={(event) => setField("phone", event.target.value)} />
+            </label>
+            <label>
+              <span>E-mail <span className="req">*</span></span>
+              <input type="email" required autoComplete="email" value={form.email || ""} onChange={(event) => setField("email", event.target.value)} />
+            </label>
+          </>
+        ) : (
+          <label>Imię i nazwisko<input value={form.fullName || ""} onChange={(event) => setField("fullName", event.target.value)} /></label>
+        )}
         {role === "Doctor" && (
           <>
             <label>Tytuł<input value={form.title || ""} onChange={(event) => setField("title", event.target.value)} /></label>
@@ -1087,7 +1207,7 @@ function PatientDesk({ session, onSession, page, onPage }) {
 
       {page === "profile" && <section className="panel stack" id="profil">
         <h2>Mój profil</h2>
-        <p className="lede">Tu zmienisz swoje dane i zdjęcie. Widzą je tylko zalogowani w tej przychodni.</p>
+        <p className="lede">Tu zmienisz zdjęcie i dane konta. Zapis dotyczy tylko zalogowanego pacjenta.</p>
         <ProfileEditor
           token={session.token}
           role="Patient"

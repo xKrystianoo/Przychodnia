@@ -3,6 +3,7 @@ using Npgsql;
 using Przychodnia.Application;
 using Przychodnia.Domain;
 using Przychodnia.Infrastructure.Persistence;
+using Przychodnia.Infrastructure.Security;
 
 namespace Przychodnia.Infrastructure.Tests;
 
@@ -50,7 +51,7 @@ public class SlotConflictTests
     private static async Task<string> Book(DbContextOptions<ClinicDbContext> options, Guid patientId, Guid slotId, Barrier barrier)
     {
         await using var db = new ClinicDbContext(options);
-        var store = new ClinicStore(db);
+        var store = new ClinicStore(db, new PasswordHasherAdapter());
         barrier.SignalAndWait(TimeSpan.FromSeconds(15));
         try
         {

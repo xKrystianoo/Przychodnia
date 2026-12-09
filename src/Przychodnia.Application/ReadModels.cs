@@ -75,7 +75,8 @@ public sealed record OwnProfile(
     string? ClinicName,
     string? Street,
     string? Bio,
-    IReadOnlyList<HoursEdit> Hours);
+    IReadOnlyList<HoursEdit> Hours,
+    DateOnly? DateOfBirth);
 
 public sealed record ProfileUpdate(
     string FullName,
@@ -86,7 +87,12 @@ public sealed record ProfileUpdate(
     string? City,
     string? ClinicName,
     string? Street,
-    string? Bio);
+    string? Bio,
+    string? Email = null,
+    string? NewPassword = null,
+    DateOnly? DateOfBirth = null,
+    string? FirstName = null,
+    string? LastName = null);
 
 public sealed record HoldResult(DateTime HeldUntil, DateTime StartsAt, DateTime EndsAt, decimal VisitPrice);
 

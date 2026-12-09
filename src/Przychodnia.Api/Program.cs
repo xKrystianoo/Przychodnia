@@ -149,6 +149,11 @@ static string SaveFailureMessage(Exception exception)
         return "To konto pacjenta nie jest w bazie. Wyloguj się i zaloguj ponownie.";
     }
 
+    if (root.Message.Contains("IX_users_Email", StringComparison.Ordinal))
+    {
+        return "Ten adres e-mail jest już używany.";
+    }
+
     return string.IsNullOrWhiteSpace(root.Message)
         ? "Nie udało się zapisać wizyty."
         : root.Message;
@@ -176,6 +181,7 @@ static async Task PrepareDatabase(WebApplication app)
     await db.Database.ExecuteSqlRawAsync("""
         ALTER TABLE users ADD COLUMN IF NOT EXISTS "AvatarData" text;
         ALTER TABLE patients ADD COLUMN IF NOT EXISTS "Phone" character varying(40) NOT NULL DEFAULT '';
+        ALTER TABLE patients ADD COLUMN IF NOT EXISTS "DateOfBirth" date;
         ALTER TABLE time_slots ADD COLUMN IF NOT EXISTS "HeldByPatientId" uuid;
         ALTER TABLE time_slots ADD COLUMN IF NOT EXISTS "HeldUntil" timestamp with time zone;
         ALTER TABLE time_slots ADD COLUMN IF NOT EXISTS "IsClosed" boolean NOT NULL DEFAULT false;

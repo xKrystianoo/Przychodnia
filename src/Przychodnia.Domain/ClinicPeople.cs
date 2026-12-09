@@ -35,6 +35,38 @@ public sealed class UserAccount
         FullName = fullName.Trim();
     }
 
+    public void Rename(string firstName, string lastName)
+    {
+        if (string.IsNullOrWhiteSpace(firstName) || string.IsNullOrWhiteSpace(lastName))
+        {
+            throw new DomainException("Imię i nazwisko są wymagane.");
+        }
+
+        FullName = $"{firstName.Trim()} {lastName.Trim()}";
+    }
+
+    public void ChangeEmail(string email)
+    {
+        var value = (email ?? "").Trim().ToLowerInvariant();
+        var at = value.IndexOf('@');
+        if (at <= 0 || at != value.LastIndexOf('@') || !value[(at + 1)..].Contains('.'))
+        {
+            throw new DomainException("Podaj prawidłowy adres e-mail.");
+        }
+
+        Email = value;
+    }
+
+    public void ChangePasswordHash(string passwordHash)
+    {
+        if (string.IsNullOrWhiteSpace(passwordHash))
+        {
+            throw new DomainException("Hasło jest wymagane.");
+        }
+
+        PasswordHash = passwordHash;
+    }
+
     public void SetAvatar(string? dataUrl)
     {
         if (string.IsNullOrWhiteSpace(dataUrl))
@@ -71,6 +103,7 @@ public sealed class Patient
     public Guid Id { get; private set; }
     public Guid UserId { get; private set; }
     public string Phone { get; private set; } = "";
+    public DateOnly? DateOfBirth { get; private set; }
 
     public static Patient Create(Guid userId)
     {
@@ -86,6 +119,16 @@ public sealed class Patient
         }
 
         Phone = value;
+    }
+
+    public void SetDateOfBirth(DateOnly? date)
+    {
+        if (date is DateOnly value && (value.Year < 1900 || value > DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1))))
+        {
+            throw new DomainException("Data urodzenia jest nieprawidłowa.");
+        }
+
+        DateOfBirth = date;
     }
 }
 
